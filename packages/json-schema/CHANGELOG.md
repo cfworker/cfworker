@@ -1,5 +1,11 @@
 # @cfworker/json-schema
 
+## 4.1.7
+
+### Patch Changes
+
+- 0a0b2a9: Resolve `$anchor` and fragment `$id` of an embedded schema resource against its own `$id` only, so it no longer replaces an anchor of the enclosing resource.
+
 ## 4.1.6
 
 ### Patch Changes
