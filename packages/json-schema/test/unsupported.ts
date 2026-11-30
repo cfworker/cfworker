@@ -470,19 +470,13 @@ export const unsupportedTests: Record<
   'draft2019-09/optional/format/uri-reference': {
     'validation of URI References': {
       'a double quote in a path': true,
-      'square brackets outside an authority': true,
-      'a non-numeric port in a network-path reference': true,
-      'more than one at-sign in the authority': true,
       'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
     }
   },
   'draft2019-09/optional/format/uri': {
     'validation of URIs': {
-      'non-numeric port is invalid': true,
-      'leading zero in an embedded IPv4 address is invalid': true,
-      'square brackets are not allowed in a path segment': true,
-      'an IPv6 address without enclosing brackets is invalid': true
+      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft2019-09/optional/refOfUnknownKeyword': {
@@ -547,19 +541,13 @@ export const unsupportedTests: Record<
   'draft2020-12/optional/format/uri-reference': {
     'validation of URI References': {
       'a double quote in a path': true,
-      'square brackets outside an authority': true,
-      'a non-numeric port in a network-path reference': true,
-      'more than one at-sign in the authority': true,
       'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
     }
   },
   'draft2020-12/optional/format/uri': {
     'validation of URIs': {
-      'non-numeric port is invalid': true,
-      'leading zero in an embedded IPv4 address is invalid': true,
-      'square brackets are not allowed in a path segment': true,
-      'an IPv6 address without enclosing brackets is invalid': true
+      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft2020-12/optional/refOfUnknownKeyword': {
@@ -595,10 +583,7 @@ export const unsupportedTests: Record<
   },
   'draft4/optional/format/uri': {
     'validation of URIs': {
-      'non-numeric port is invalid': true,
-      'leading zero in an embedded IPv4 address is invalid': true,
-      'square brackets are not allowed in a path segment': true,
-      'an IPv6 address without enclosing brackets is invalid': true
+      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft4/ref': {
@@ -637,19 +622,13 @@ export const unsupportedTests: Record<
   'draft7/optional/format/uri-reference': {
     'validation of URI References': {
       'a double quote in a path': true,
-      'square brackets outside an authority': true,
-      'a non-numeric port in a network-path reference': true,
-      'more than one at-sign in the authority': true,
       'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
     }
   },
   'draft7/optional/format/uri': {
     'validation of URIs': {
-      'non-numeric port is invalid': true,
-      'leading zero in an embedded IPv4 address is invalid': true,
-      'square brackets are not allowed in a path segment': true,
-      'an IPv6 address without enclosing brackets is invalid': true
+      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft7/ref': {
