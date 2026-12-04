@@ -1,4 +1,4 @@
-import { algs, algToHash } from './algs.js';
+import { algs, algToHash, mlDsaAlgs } from './algs.js';
 import { decodeJwt } from './decode.js';
 import { getKey } from './jwks.js';
 import { DecodedJwt, InvalidJwtReasonCode, JwtParseResult } from './types.js';
@@ -69,7 +69,7 @@ export async function parseJwt({
       decoded
     };
   }
-  if (!algToHash[alg]) {
+  if (!algToHash[alg] && !mlDsaAlgs.includes(alg)) {
     return {
       valid: false,
       reason: `Invalid JWT algorithm ${JSON.stringify(

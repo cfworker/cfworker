@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { base64url } from 'rfc4648';
-import { algToHash, algs } from '../src/algs.js';
+import { algToHash, algs, mlDsaAlgs } from '../src/algs.js';
 import { importKey } from '../src/jwks.js';
 import { parseJwt } from '../src/parse.js';
 import {
@@ -19,7 +19,19 @@ const nbf = iat;
 
 describe('parseJwt', () => {
   for (const alg of algs) {
-    it(`parses a valid ${alg} JWT`, async () => {
+    it(`parses a valid ${alg} JWT`, async function () {
+      if (mlDsaAlgs.includes(alg)) {
+        try {
+          await crypto.subtle.generateKey(
+            { name: alg } as AlgorithmIdentifier,
+            false,
+            ['sign', 'verify']
+          );
+        } catch {
+          this.skip();
+          return;
+        }
+      }
       const kid = crypto.randomUUID();
       const exp = Math.floor(new Date().getTime() / 1000) + 10;
       const header: JwtHeader = { alg, typ: 'JWT', kid };
@@ -292,8 +304,12 @@ async function createJwt(
     '.' +
     base64url.stringify(encoder.encode(JSON.stringify(payload)));
 
+  const signAlg: AlgorithmIdentifier = mlDsaAlgs.includes(alg)
+    ? { name: alg }
+    : 'RSASSA-PKCS1-v1_5';
+
   const signature = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
+    signAlg,
     key,
     encoder.encode(data)
   );
@@ -302,6 +318,17 @@ async function createJwt(
 }
 
 async function generateKey(kid: string, alg: string) {
+  if (mlDsaAlgs.includes(alg)) {
+    const keyPair = (await crypto.subtle.generateKey(
+      { name: alg } as AlgorithmIdentifier,
+      true,
+      ['sign', 'verify']
+    )) as CryptoKeyPair;
+    const jwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey!);
+    await importKey(iss, { ...jwk, kid } as JsonWebKey);
+    return keyPair.privateKey!;
+  }
+
   const hash = algToHash[alg];
   if (!hash) {
     throw new TypeError(`Unsupported algorithm: ${alg}`);
