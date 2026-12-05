@@ -1,11 +1,14 @@
 import { createTestHarness } from 'wrangler';
 
+const [testFile = 'test', ...compatibilityFlags] = process.argv.slice(2);
+
 const server = createTestHarness({
   workers: [
     {
       config: {
         name: 'cfworker-tests',
-        main: 'dist-test/test.js',
+        main: `dist-test/${testFile}.js`,
+        compatibility_flags: compatibilityFlags,
         compatibility_date: '2026-10-29',
         no_bundle: true
       }

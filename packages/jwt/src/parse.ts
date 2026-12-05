@@ -1,4 +1,4 @@
-import { algs, algToHash, mlDsaAlgs } from './algs.js';
+import { algs } from './algs.js';
 import { decodeJwt } from './decode.js';
 import { getKey } from './jwks.js';
 import { DecodedJwt, InvalidJwtReasonCode, JwtParseResult } from './types.js';
@@ -25,6 +25,11 @@ export interface JwtParseOptions {
   audience: string;
 
   /**
+   * Permitted JWT signature algorithms. Defaults to all supported algorithms.
+   */
+  algorithms?: readonly string[];
+
+  /**
    * Given a decoded (but not fully verified) JWT, resolve the public key that
    * should be used to verify the signature. Typical implementations will use
    * the "kid" claim to look up the key in a JWKS endpoint or other key store.
@@ -47,6 +52,7 @@ export async function parseJwt({
   jwt,
   issuer,
   audience,
+  algorithms = algs,
   resolveKey = getKey,
   skewMs = defaultSkewMs
 }: JwtParseOptions): Promise<JwtParseResult> {
@@ -69,12 +75,21 @@ export async function parseJwt({
       decoded
     };
   }
-  if (!algToHash[alg] && !mlDsaAlgs.includes(alg)) {
+  if (!algs.includes(alg)) {
     return {
       valid: false,
       reason: `Invalid JWT algorithm ${JSON.stringify(
         alg
       )}. Supported: ${algs}.`,
+      reasonCode: InvalidJwtReasonCode.Other,
+      decoded
+    };
+  }
+
+  if (!algorithms.includes(alg)) {
+    return {
+      valid: false,
+      reason: `JWT algorithm ${JSON.stringify(alg)} is not permitted.`,
       reasonCode: InvalidJwtReasonCode.Other,
       decoded
     };

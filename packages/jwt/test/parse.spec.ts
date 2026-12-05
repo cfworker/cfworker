@@ -19,19 +19,7 @@ const nbf = iat;
 
 describe('parseJwt', () => {
   for (const alg of algs) {
-    it(`parses a valid ${alg} JWT`, async function () {
-      if (mlDsaAlgs.includes(alg)) {
-        try {
-          await crypto.subtle.generateKey(
-            { name: alg } as AlgorithmIdentifier,
-            false,
-            ['sign', 'verify']
-          );
-        } catch {
-          this.skip();
-          return;
-        }
-      }
+    it(`parses a valid ${alg} JWT`, async () => {
       const kid = crypto.randomUUID();
       const exp = Math.floor(new Date().getTime() / 1000) + 10;
       const header: JwtHeader = { alg, typ: 'JWT', kid };
@@ -39,8 +27,72 @@ describe('parseJwt', () => {
       const jwt = await createJwt(kid, alg, header, payload);
       const result = await parseJwt({ jwt, issuer: iss, audience: aud });
       expect(result.valid).to.equal(true);
+      const restricted = await parseJwt({
+        jwt,
+        issuer: iss,
+        audience: aud,
+        algorithms: [alg]
+      });
+      expect(restricted.valid).to.equal(true);
     });
   }
+
+  it('rejects an RSA JWT when only ML-DSA is permitted before resolving a key', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    const header: JwtHeader = { alg: 'RS256', kid };
+    const payload = { iss, aud, exp, sub, iat, nbf };
+    const jwt = await createJwt(kid, 'RS256', header, payload);
+    let resolved = false;
+    const result = await parseJwt({
+      jwt,
+      issuer: iss,
+      audience: aud,
+      algorithms: ['ML-DSA-65'],
+      resolveKey: async () => {
+        resolved = true;
+        return null;
+      }
+    });
+    expect(result.valid).to.equal(false);
+    expect((result as InvalidJwtParseResult).reason).to.include('not permitted');
+    expect(resolved).to.equal(false);
+  });
+
+  it('rejects an RSA signature whose JWT algorithm specifies a different hash', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    const keyId = crypto.randomUUID();
+    const jwt = await createJwt(
+      keyId,
+      'RS256',
+      { alg: 'RS512', kid: keyId },
+      { iss, aud, exp, sub, iat, nbf }
+    );
+    const result = await parseJwt({ jwt, issuer: iss, audience: aud });
+    expect(result.valid).to.equal(false);
+    expect((result as InvalidJwtParseResult).reason).to.equal(
+      'Error verifying JWT signature.'
+    );
+  });
+
+  it('rejects inherited object property names as algorithms', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    const jwt = await createJwt(
+      kid,
+      'RS256',
+      { alg: 'constructor', kid },
+      { iss, aud, exp, sub, iat, nbf }
+    );
+    const result = await parseJwt({
+      jwt,
+      issuer: iss,
+      audience: aud,
+      algorithms: ['constructor']
+    });
+    expect(result.valid).to.equal(false);
+    expect((result as InvalidJwtParseResult).reason).to.include(
+      'Invalid JWT algorithm'
+    );
+  });
 
   it('rejects unexpected header algorithm', async () => {
     const exp = Math.floor(new Date().getTime() / 1000) + 10;

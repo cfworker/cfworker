@@ -1,6 +1,9 @@
 import { expect } from 'chai';
+import { base64url } from 'rfc4648';
+import { getKey, importKey } from '../src/jwks.js';
 import { DecodedJwt } from '../src/types.js';
 import { verifyJwtSignature } from '../src/verify.js';
+import vectors from './ml-dsa-vectors.json';
 
 describe('verifyJwtSignature', () => {
   it('rejects keys using an unsupported algorithm', async () => {
@@ -29,6 +32,24 @@ describe('verifyJwtSignature', () => {
     );
   });
 
+  it('rejects ML-DSA JWT algorithms for RSA keys', async () => {
+    const key = {
+      algorithm: { name: 'RSASSA-PKCS1-v1_5', hash: { name: 'SHA-256' } }
+    } as CryptoKey;
+    const error = await getError(() =>
+      verifyJwtSignature(createDecodedJwt('ML-DSA-44'), key)
+    );
+    expect(error.message).to.include('Unsupported JWT algorithm');
+  });
+
+  it('rejects RSA JWT algorithms for ML-DSA keys', async () => {
+    const key = { algorithm: { name: 'ML-DSA-44' } } as CryptoKey;
+    const error = await getError(() =>
+      verifyJwtSignature(createDecodedJwt('RS256'), key)
+    );
+    expect(error.message).to.include('does not match key algorithm');
+  });
+
   it('rejects ML-DSA JWT alg that does not match key algorithm', async () => {
     const key = {
       algorithm: { name: 'ML-DSA-44' }
@@ -43,20 +64,33 @@ describe('verifyJwtSignature', () => {
     );
   });
 
+  for (const { jwk, jws } of vectors) {
+    it(`verifies the independent JOSE ${jwk.alg} example`, async () => {
+      const [header, payload, signature] = jws.split('.');
+      const decoded = createDecodedJwt(jwk.alg);
+      decoded.header.kid = jwk.kid;
+      decoded.payload.iss = 'https://vectors.example.com';
+      decoded.raw = {
+        header: header!,
+        payload: payload!,
+        signature: signature!
+      };
+      decoded.signature = base64url.parse(signature!, { loose: true });
+      await importKey(decoded.payload.iss, jwk);
+      const key = await getKey(decoded);
+      expect(await verifyJwtSignature(decoded, key)).to.equal(true);
+      decoded.raw.payload += 'A';
+      expect(await verifyJwtSignature(decoded, key)).to.equal(false);
+    });
+  }
+
   for (const alg of ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']) {
-    it(`verifies a valid ${alg} signature`, async function () {
-      let keyPair: CryptoKeyPair;
-      try {
-        keyPair = (await crypto.subtle.generateKey(
-          { name: alg } as AlgorithmIdentifier,
-          false,
-          ['sign', 'verify']
-        )) as CryptoKeyPair;
-      } catch {
-        // Runtime does not support this ML-DSA variant; skip the test.
-        this.skip();
-        return;
-      }
+    it(`verifies a valid ${alg} signature`, async () => {
+      const keyPair = (await crypto.subtle.generateKey(
+        { name: alg },
+        false,
+        ['sign', 'verify']
+      )) as CryptoKeyPair;
 
       const encoder = new TextEncoder();
       const rawHeader = 'header';
@@ -78,19 +112,12 @@ describe('verifyJwtSignature', () => {
       expect(valid).to.equal(true);
     });
 
-    it(`rejects a tampered ${alg} signature`, async function () {
-      let keyPair: CryptoKeyPair;
-      try {
-        keyPair = (await crypto.subtle.generateKey(
-          { name: alg } as AlgorithmIdentifier,
-          false,
-          ['sign', 'verify']
-        )) as CryptoKeyPair;
-      } catch {
-        // Runtime does not support this ML-DSA variant; skip the test.
-        this.skip();
-        return;
-      }
+    it(`rejects a tampered ${alg} signature`, async () => {
+      const keyPair = (await crypto.subtle.generateKey(
+        { name: alg },
+        false,
+        ['sign', 'verify']
+      )) as CryptoKeyPair;
 
       const encoder = new TextEncoder();
       const rawHeader = 'header';

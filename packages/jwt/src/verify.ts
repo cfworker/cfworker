@@ -15,9 +15,15 @@ export async function verifyJwtSignature(
   const data = encoder.encode(`${decoded.raw.header}.${decoded.raw.payload}`);
 
   if (keyAlgName === 'RSASSA-PKCS1-v1_5') {
-    if (!algToHash[alg]) {
+    if (!Object.hasOwn(algToHash, alg)) {
       throw new Error(
         `Unsupported JWT algorithm "${alg}": must be one of ${Object.keys(algToHash).join(', ')}.`
+      );
+    }
+    const { hash } = key.algorithm as RsaHashedKeyAlgorithm;
+    if (hash.name !== algToHash[alg]) {
+      throw new Error(
+        `JWT algorithm "${alg}" does not match key hash "${hash.name}".`
       );
     }
     return crypto.subtle.verify(

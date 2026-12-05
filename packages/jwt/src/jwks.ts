@@ -30,29 +30,21 @@ export async function getJwks(issuer: string): Promise<JsonWebKeyset> {
 
 const importedKeys = new Map<string, Map<string, CryptoKey>>();
 
-/**
- * Import and cache a JsonWebKeyset
- * @param iss The issuer. Serves as the first-level cache key.
- * @param jwks The JsonWebKeyset to import.
- */
-export async function importKey(iss: string, jwk: JsonWebKey): Promise<void> {
-  let key: CryptoKey;
+async function importPublicKey(jwk: JsonWebKey): Promise<CryptoKey> {
   if (jwk.kty === 'RSA') {
-    // alg is not mandatory in a JWK but is available in the JWT, for now we default to
-    // SHA-256 (RS256) because this is the most common but evaluating the key length
-    // of the JWKS is probably an ideal way of identifying what the alg is.
-    const hash = jwk.alg ? algToHash[jwk.alg] : 'SHA-256';
-    if (!hash) {
+    // Preserve the RS256 default for RSA JWKs without an alg.
+    const alg = jwk.alg ?? 'RS256';
+    if (!Object.hasOwn(algToHash, alg)) {
       throw new Error(
         `Unsupported jwk Algorithm (alg) "${
           jwk.alg
         }": Full JWK was ${JSON.stringify(jwk)}`
       );
     }
-    key = await crypto.subtle.importKey(
+    return crypto.subtle.importKey(
       'jwk',
       jwk,
-      { name: 'RSASSA-PKCS1-v1_5', hash },
+      { name: 'RSASSA-PKCS1-v1_5', hash: algToHash[alg]! },
       false,
       ['verify']
     );
@@ -64,7 +56,7 @@ export async function importKey(iss: string, jwk: JsonWebKey): Promise<void> {
         }": Full JWK was ${JSON.stringify(jwk)}`
       );
     }
-    key = await crypto.subtle.importKey('jwk', jwk, { name: jwk.alg }, false, [
+    return crypto.subtle.importKey('jwk', jwk, { name: jwk.alg }, false, [
       'verify'
     ]);
   } else {
@@ -74,6 +66,15 @@ export async function importKey(iss: string, jwk: JsonWebKey): Promise<void> {
       }": Full JWK was ${JSON.stringify(jwk)}`
     );
   }
+}
+
+/**
+ * Import and cache a JSON Web Key.
+ * @param iss The issuer. Serves as the first-level cache key.
+ * @param jwk The JSON Web Key to import.
+ */
+export async function importKey(iss: string, jwk: JsonWebKey): Promise<void> {
+  const key = await importPublicKey(jwk);
   let issuerKeys = importedKeys.get(iss);
   if (!issuerKeys) {
     issuerKeys = new Map();
@@ -93,13 +94,29 @@ export async function getKey(decoded: DecodedJwt): Promise<CryptoKey> {
 
   if (!importedKeys.has(iss)) {
     const jwks = await getJwks(iss);
-    // Initialize map before importing so the JWKS is not re-fetched on every
-    // request even if all key imports fail (e.g., ML-DSA on older runtimes).
-    importedKeys.set(iss, new Map());
-    // Use allSettled to allow partial failures, e.g. ML-DSA keys on runtimes
-    // that don't yet support webcrypto_modern_algorithms, so that RSA keys in
-    // a mixed keyset still work.
-    await Promise.allSettled(jwks.keys.map(jwk => importKey(iss, jwk)));
+    // Import independently so unsupported or malformed keys do not prevent
+    // other keys in a mixed JWKS from being used.
+    const results = await Promise.allSettled(
+      jwks.keys.map(
+        async jwk => [jwk.kid ?? 'default', await importPublicKey(jwk)] as const
+      )
+    );
+
+    // Publish only after all imports settle. Do not share in-flight fetch
+    // promises across Worker requests or overwrite keys cached concurrently.
+    const issuerKeys = importedKeys.get(iss) ?? new Map<string, CryptoKey>();
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        const [kid, key] = result.value;
+        if (!issuerKeys.has(kid)) {
+          issuerKeys.set(kid, key);
+        }
+      }
+    }
+    // An entirely unsuccessful load must not poison the cache.
+    if (issuerKeys.size > 0) {
+      importedKeys.set(iss, issuerKeys);
+    }
   }
 
   const issuerKeys = importedKeys.get(iss);

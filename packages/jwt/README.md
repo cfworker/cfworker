@@ -27,4 +27,24 @@ if (!result.valid) {
 
 ML-DSA-44, ML-DSA-65, and ML-DSA-87 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)) are supported via the native Web Crypto API. ML-DSA keys use JWK key type `AKP`.
 
-**Runtime requirements:** ML-DSA requires a runtime that supports the `webcrypto_modern_algorithms` compatibility flag (Cloudflare Workers) or equivalent. On runtimes without ML-DSA support, RSA keys in a mixed JWKS still work normally and ML-DSA-signed JWTs will fail verification gracefully.
+**Runtime requirements:** On Cloudflare Workers, enable the
+`webcrypto_modern_algorithms` compatibility flag. Other runtimes must support
+ML-DSA and AKP JWK import in Web Crypto. On runtimes without ML-DSA support,
+RSA keys in a mixed JWKS still work and ML-DSA-signed JWTs fail verification.
+
+## Restricting accepted algorithms
+
+By default, `parseJwt` accepts all supported algorithms. To enforce a specific
+algorithm policy, pass an explicit allowlist:
+
+```js
+const result = await parseJwt({
+  jwt,
+  issuer,
+  audience,
+  algorithms: ['ML-DSA-65']
+});
+```
+
+The JWT algorithm must also match the verification key, including the RSA hash.
+RSA JWKs without an `alg` continue to default to RS256.
