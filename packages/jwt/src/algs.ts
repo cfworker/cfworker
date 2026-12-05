@@ -4,4 +4,6 @@ export const algToHash: Record<string, string> = {
   RS512: 'SHA-512'
 };
 
-export const algs: string[] = Object.keys(algToHash);
+export const mlDsaAlgs: string[] = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+
+export const algs: string[] = [...Object.keys(algToHash), ...mlDsaAlgs];
