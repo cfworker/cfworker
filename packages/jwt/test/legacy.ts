@@ -1,7 +1,13 @@
 import worker from '../../../test-worker.js';
 import { expect } from 'chai';
+import { getKey } from '../src/jwks.js';
 import { parseJwt } from '../src/parse.js';
-import { createRsaJwt, createRsaKey, mockJwks } from './jwks-test-utils.js';
+import {
+  createDecodedJwt,
+  createRsaJwt,
+  createRsaKey,
+  mockJwks
+} from './jwks-test-utils.js';
 import vectors from './ml-dsa-vectors.json';
 
 describe('JWT verification without modern Web Crypto algorithms', () => {
@@ -18,6 +24,16 @@ describe('JWT verification without modern Web Crypto algorithms', () => {
       const options = { jwt, issuer, audience: 'test-audience' };
       expect((await parseJwt(options)).valid).to.equal(true);
       expect((await parseJwt(options)).valid).to.equal(true);
+      for (const { jwk } of vectors) {
+        let error: unknown;
+        try {
+          await getKey(createDecodedJwt(issuer, jwk.kid, jwk.alg));
+        } catch (e) {
+          error = e;
+        }
+        expect(error).to.be.instanceOf(Error);
+        expect((error as Error).message).to.include('jwk not found');
+      }
       expect(loads).to.equal(1);
     } finally {
       restoreFetch();

@@ -20,7 +20,7 @@ export async function verifyJwtSignature(
         `Unsupported JWT algorithm "${alg}": must be one of ${Object.keys(algToHash).join(', ')}.`
       );
     }
-    const { hash } = key.algorithm as RsaHashedKeyAlgorithm;
+    const { hash } = key.algorithm as KeyAlgorithm & { hash: KeyAlgorithm };
     if (hash.name !== algToHash[alg]) {
       throw new Error(
         `JWT algorithm "${alg}" does not match key hash "${hash.name}".`
