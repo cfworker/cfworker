@@ -469,7 +469,6 @@ export const unsupportedTests: Record<
   },
   'draft2019-09/optional/format/uri-reference': {
     'validation of URI References': {
-      'a double quote in a path': true,
       'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
     }
@@ -540,7 +539,6 @@ export const unsupportedTests: Record<
   },
   'draft2020-12/optional/format/uri-reference': {
     'validation of URI References': {
-      'a double quote in a path': true,
       'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
     }
@@ -621,7 +619,6 @@ export const unsupportedTests: Record<
   },
   'draft7/optional/format/uri-reference': {
     'validation of URI References': {
-      'a double quote in a path': true,
       'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
     }
