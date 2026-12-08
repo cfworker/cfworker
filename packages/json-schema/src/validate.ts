@@ -55,6 +55,13 @@ function isMultipleOf(instance: number, divisor: number): boolean {
   );
 }
 
+/**
+ * Base URIs of the schema resources on the current evaluation path,
+ * outermost first. Draft 2020-12 `$dynamicRef` reads it.
+ * https://json-schema.org/draft/2020-12/json-schema-core#section-7.1
+ */
+const dynamicScope: string[] = [];
+
 export function validate(
   instance: any,
   schema: Schema | boolean,
@@ -65,6 +72,55 @@ export function validate(
   instanceLocation = '#',
   schemaLocation = '#',
   evaluated: Evaluated = Object.create(null)
+): ValidationResult {
+  const resource =
+    draft === '2020-12' && typeof schema === 'object' && schema !== null
+      ? schema.__base_uri__
+      : undefined;
+  if (
+    resource === undefined ||
+    dynamicScope[dynamicScope.length - 1] === resource
+  ) {
+    return validateSchema(
+      instance,
+      schema,
+      draft,
+      lookup,
+      shortCircuit,
+      recursiveAnchor,
+      instanceLocation,
+      schemaLocation,
+      evaluated
+    );
+  }
+  dynamicScope.push(resource);
+  try {
+    return validateSchema(
+      instance,
+      schema,
+      draft,
+      lookup,
+      shortCircuit,
+      recursiveAnchor,
+      instanceLocation,
+      schemaLocation,
+      evaluated
+    );
+  } finally {
+    dynamicScope.pop();
+  }
+}
+
+function validateSchema(
+  instance: any,
+  schema: Schema | boolean,
+  draft: SchemaDraft,
+  lookup: Record<string, Schema | boolean>,
+  shortCircuit: boolean,
+  recursiveAnchor: Schema | null,
+  instanceLocation: string,
+  schemaLocation: string,
+  evaluated: Evaluated
 ): ValidationResult {
   if (schema === true) {
     return { valid: true, errors: [] };
@@ -112,6 +168,7 @@ export function validate(
     $ref,
     $recursiveRef,
     $recursiveAnchor,
+    $dynamicRef,
     type: $type,
     const: $const,
     enum: $enum,
@@ -159,7 +216,8 @@ export function validate(
     pattern: $pattern,
 
     __absolute_ref__,
-    __absolute_recursive_ref__
+    __absolute_recursive_ref__,
+    __absolute_dynamic_ref__
   } = schema;
 
   const errors: OutputUnit[] = [];
@@ -190,6 +248,67 @@ export function validate(
         {
           instanceLocation,
           keyword: '$recursiveRef',
+          keywordLocation,
+          error: 'A subschema had errors.'
+        },
+        ...result.errors
+      );
+    }
+  }
+
+  if ($dynamicRef !== undefined && draft === '2020-12') {
+    const uri = __absolute_dynamic_ref__ || $dynamicRef;
+    let refSchema = lookup[uri];
+    if (refSchema === undefined) {
+      let message = `Unresolved $dynamicRef "${$dynamicRef}".`;
+      if (
+        __absolute_dynamic_ref__ &&
+        __absolute_dynamic_ref__ !== $dynamicRef
+      ) {
+        message += `  Absolute URI "${__absolute_dynamic_ref__}".`;
+      }
+      message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
+      throw new Error(message);
+    }
+    // When the reference first resolves to a $dynamicAnchor, the outermost
+    // schema resource in the dynamic scope that declares the same
+    // $dynamicAnchor replaces it. Otherwise it behaves like $ref.
+    const hashIndex = uri.indexOf('#');
+    const anchor = hashIndex === -1 ? '' : uri.slice(hashIndex + 1);
+    if (
+      anchor !== '' &&
+      typeof refSchema === 'object' &&
+      refSchema.$dynamicAnchor === anchor
+    ) {
+      for (const resource of dynamicScope) {
+        const candidate = lookup[`${resource}#${anchor}`];
+        if (
+          typeof candidate === 'object' &&
+          candidate !== null &&
+          candidate.$dynamicAnchor === anchor
+        ) {
+          refSchema = candidate;
+          break;
+        }
+      }
+    }
+    const keywordLocation = `${schemaLocation}/$dynamicRef`;
+    const result = validate(
+      instance,
+      refSchema,
+      draft,
+      lookup,
+      shortCircuit,
+      recursiveAnchor,
+      instanceLocation,
+      keywordLocation,
+      evaluated
+    );
+    if (!result.valid) {
+      errors.push(
+        {
+          instanceLocation,
+          keyword: '$dynamicRef',
           keywordLocation,
           error: 'A subschema had errors.'
         },

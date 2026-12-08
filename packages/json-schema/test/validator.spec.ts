@@ -1,6 +1,8 @@
 import { expect } from 'chai';
+import { dereference } from '../src/dereference.js';
+import { Schema } from '../src/types.js';
+import { validate } from '../src/validate.js';
 import { Validator } from '../src/validator.js';
-import type { Schema } from '../src/types.js';
 
 describe('Validator', () => {
   it('validates', () => {
@@ -258,5 +260,122 @@ describe('Validator', () => {
         expect(() => new Validator(schema, '2020-12')).not.to.throw();
       }
     });
+  });
+
+  describe('$dynamicRef', () => {
+    // A generic tree whose node type an extending schema narrows.
+    const tree: Schema = {
+      $id: 'https://example.com/tree.json',
+      $dynamicAnchor: 'node',
+      type: 'object',
+      properties: {
+        value: true,
+        children: { type: 'array', items: { $dynamicRef: '#node' } }
+      }
+    };
+    const strictTree: Schema = {
+      $id: 'https://example.com/strict-tree.json',
+      $dynamicAnchor: 'node',
+      $ref: 'tree.json',
+      unevaluatedProperties: false
+    };
+
+    it('resolves to the outermost $dynamicAnchor in the dynamic scope', () => {
+      const validator = new Validator(strictTree, '2020-12');
+      validator.addSchema(tree);
+
+      expect(
+        validator.validate({ value: 1, children: [{ value: 2 }] }).valid
+      ).to.equal(true);
+      expect(
+        validator.validate({ value: 1, children: [{ valeu: 2 }] }).valid
+      ).to.equal(false);
+    });
+
+    it('behaves like $ref when no outer resource declares the anchor', () => {
+      const validator = new Validator(tree, '2020-12');
+
+      expect(
+        validator.validate({ value: 1, children: [{ valeu: 2 }] }).valid
+      ).to.equal(true);
+      expect(validator.validate({ children: [1] }).valid).to.equal(false);
+    });
+
+    it('does not follow an $anchor of the same name', () => {
+      const validator = new Validator(
+        {
+          $id: 'https://example.com/root.json',
+          $ref: 'list.json',
+          $defs: {
+            item: { $anchor: 'item', type: 'string' },
+            list: {
+              $id: 'list.json',
+              type: 'array',
+              items: { $dynamicRef: '#item' },
+              $defs: { any: { $dynamicAnchor: 'item' } }
+            }
+          }
+        },
+        '2020-12'
+      );
+
+      expect(validator.validate([1, 'a']).valid).to.equal(true);
+    });
+
+    it('leaves the dynamic scope empty after a validation that throws', () => {
+      const broken = new Validator(
+        {
+          $id: 'https://example.com/broken.json',
+          $dynamicAnchor: 'node',
+          $ref: 'https://example.com/missing.json'
+        },
+        '2020-12'
+      );
+      expect(() => broken.validate({})).to.throw();
+
+      // A leftover scope entry for broken.json would redirect this
+      // $dynamicRef to the broken schema.
+      const validator = new Validator(tree, '2020-12');
+      validator.addSchema({
+        $id: 'https://example.com/broken.json',
+        $dynamicAnchor: 'node',
+        type: 'string'
+      });
+      expect(validator.validate({ children: [{ value: 1 }] }).valid).to.equal(
+        true
+      );
+    });
+
+    it('is ignored before draft 2020-12', () => {
+      const schema = {
+        $id: 'https://example.com/old.json',
+        $dynamicRef: '#num',
+        $defs: { num: { $dynamicAnchor: 'num', type: 'number' } }
+      };
+
+      expect(new Validator(schema, '2019-09').validate('a').valid).to.equal(
+        true
+      );
+      expect(new Validator(schema, '2020-12').validate('a').valid).to.equal(
+        false
+      );
+    });
+  });
+
+  it('finds a schema by its retrieval URI when its $id differs', () => {
+    const lookup = dereference(
+      {
+        $id: 'https://example.com/real-id.json',
+        $ref: '#/$defs/str',
+        $defs: { str: { type: 'string' } }
+      },
+      Object.create(null),
+      new URL('https://example.com/retrieved-from.json')
+    );
+    const schema = { $ref: 'https://example.com/retrieved-from.json' };
+    dereference(schema, lookup);
+
+    expect(validate('a', schema, '2020-12', lookup).valid).to.equal(true);
+    expect(validate(1, schema, '2020-12', lookup).valid).to.equal(false);
   });
 });
