@@ -37,7 +37,14 @@ describe('json-schema', () => {
     }
     describe(name, () => {
       tests.forEach(({ schema, description: description1, tests }) => {
-        const schemaLookup = dereference(schema);
+        const schemaLookup = dereference(
+          schema,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          draft
+        );
         describe(description1, () => {
           tests.forEach(({ data, valid, description: description2, debug }) => {
             const unsupported =

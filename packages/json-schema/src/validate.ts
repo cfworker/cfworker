@@ -59,7 +59,14 @@ export function validate(
   instance: any,
   schema: Schema | boolean,
   draft: SchemaDraft = '2019-09',
-  lookup: Record<string, Schema | boolean> = dereference(schema),
+  lookup: Record<string, Schema | boolean> = dereference(
+    schema,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    draft
+  ),
   shortCircuit = true,
   recursiveAnchor: Schema | null = null,
   instanceLocation = '#',

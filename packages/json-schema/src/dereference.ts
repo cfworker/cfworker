@@ -1,5 +1,5 @@
 import { encodePointer } from './pointer.js';
-import { Schema } from './types.js';
+import { Schema, SchemaDraft } from './types.js';
 
 const uriFragmentCharacter = /^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$/;
 const uriPercentEncoding = /^%[0-9A-Fa-f]{2}$/;
@@ -125,7 +125,8 @@ export function dereference(
   lookup: Record<string, Schema | boolean> = Object.create(null),
   baseURI: URL = initialBaseURI,
   basePointer = '',
-  registerIdentifiers = true
+  registerIdentifiers = true,
+  draft: SchemaDraft = '2019-09'
 ): Record<string, Schema | boolean> {
   if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
     const id: string = schema.$id || schema['id'];
@@ -133,13 +134,18 @@ export function dereference(
       const url = resolveURI(id, baseURI);
       if (url.hash.length > 1) {
         lookup[url.href] = schema;
-      } else {
+      } else if (
+        schema.$ref === undefined ||
+        (draft !== '4' && draft !== '7')
+      ) {
+        // Drafts 4 and 7 ignore the keywords beside $ref, so an $id beside
+        // $ref does not change the base URI there.
         url.hash = ''; // normalize hash https://url.spec.whatwg.org/#dom-url-hash
         if (basePointer === '') {
           baseURI = url;
         } else {
           // An embedded schema resource: index it under its own base URI.
-          dereference(schema, lookup, baseURI);
+          dereference(schema, lookup, baseURI, '', true, draft);
           // Then only add its JSON pointer URIs below the enclosing resource.
           // Its anchors and ids were resolved against its own base above;
           // resolving them again against the enclosing base would point the
@@ -212,7 +218,8 @@ export function dereference(
             lookup,
             baseURI,
             `${keyBase}/${i}`,
-            registerIdentifiers
+            registerIdentifiers,
+            draft
           );
         }
       }
@@ -223,11 +230,19 @@ export function dereference(
           lookup,
           baseURI,
           `${keyBase}/${encodePointer(subKey)}`,
-          registerIdentifiers
+          registerIdentifiers,
+          draft
         );
       }
     } else {
-      dereference(subSchema, lookup, baseURI, keyBase, registerIdentifiers);
+      dereference(
+        subSchema,
+        lookup,
+        baseURI,
+        keyBase,
+        registerIdentifiers,
+        draft
+      );
     }
   }
 
