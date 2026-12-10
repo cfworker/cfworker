@@ -586,12 +586,6 @@ export const unsupportedTests: Record<
       'leading zero in an embedded IPv4 address is invalid': true
     }
   },
-  'draft4/ref': {
-    '$ref prevents a sibling id from changing the base uri': {
-      '$ref resolves to /definitions/base_foo, data does not validate': true,
-      '$ref resolves to /definitions/base_foo, data validates': true
-    }
-  },
   'draft7/optional/format/hostname': {
     'validation of A-label (punycode) host names': {
       'invalid Punycode': true,
@@ -629,12 +623,6 @@ export const unsupportedTests: Record<
   'draft7/optional/format/uri': {
     'validation of URIs': {
       'leading zero in an embedded IPv4 address is invalid': true
-    }
-  },
-  'draft7/ref': {
-    '$ref prevents a sibling $id from changing the base uri': {
-      '$ref resolves to /definitions/base_foo, data does not validate': true,
-      '$ref resolves to /definitions/base_foo, data validates': true
     }
   }
 };

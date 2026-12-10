@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { validate } from '../src/validate.js';
 import { Validator } from '../src/validator.js';
 
 describe('Validator', () => {
@@ -71,6 +72,114 @@ describe('Validator', () => {
 
     expect(validator.validate(1).valid).to.equal(true);
     expect(validator.validate('a').valid).to.equal(false);
+  });
+
+  describe('$id beside $ref', () => {
+    const schema = (id: '$id' | 'id') => ({
+      [id]: 'https://example.com/base/',
+      definitions: {
+        foo: { [id]: 'https://example.com/foo.json', type: 'string' },
+        base_foo: { [id]: 'foo.json', type: 'number' }
+      },
+      allOf: [{ [id]: 'https://example.com/', $ref: 'foo.json' }]
+    });
+
+    it('does not change the base URI in draft 4', () => {
+      const validator = new Validator(schema('id'), '4');
+
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(validator.validate('a').valid).to.equal(false);
+    });
+
+    it('does not change the base URI in draft 7', () => {
+      const validator = new Validator(schema('$id'), '7');
+
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(validator.validate('a').valid).to.equal(false);
+    });
+
+    it('does not change the base URI when validate builds the lookup', () => {
+      expect(validate(1, schema('$id'), '7').valid).to.equal(true);
+      expect(validate('a', schema('$id'), '7').valid).to.equal(false);
+    });
+
+    it('does not change the base URI in a nested resource in draft 7', () => {
+      const { allOf, ...base } = schema('$id');
+      const validator = new Validator(
+        {
+          $id: 'https://example.com/root.json',
+          definitions: {
+            base: {
+              ...base,
+              properties: { a: { ...allOf[0] } },
+              items: { ...allOf[0] }
+            }
+          },
+          allOf: [{ $ref: 'https://example.com/base/' }]
+        },
+        '7'
+      );
+
+      expect(validator.validate({ a: 1 }).valid).to.equal(true);
+      expect(validator.validate({ a: 'a' }).valid).to.equal(false);
+      expect(validator.validate([1]).valid).to.equal(true);
+      expect(validator.validate(['a']).valid).to.equal(false);
+    });
+
+    it('does not change the base URI in an added schema in draft 7', () => {
+      const validator = new Validator(
+        { $ref: 'https://example.com/base/' },
+        '7'
+      );
+
+      validator.addSchema(schema('$id'));
+
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(validator.validate('a').valid).to.equal(false);
+    });
+
+    it('changes the base URI in 2019-09 and 2020-12', () => {
+      for (const draft of ['2019-09', '2020-12'] as const) {
+        const validator = new Validator(schema('$id'), draft);
+
+        expect(validator.validate('a').valid).to.equal(true);
+        expect(validator.validate(1).valid).to.equal(false);
+      }
+    });
+
+    it('still registers an added schema under the given id in draft 7', () => {
+      const validator = new Validator(
+        { $ref: 'https://example.com/added.json' },
+        '7'
+      );
+
+      validator.addSchema(
+        {
+          $ref: '#/definitions/num',
+          definitions: { num: { type: 'number' } }
+        },
+        'https://example.com/added.json'
+      );
+
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(validator.validate('a').valid).to.equal(false);
+    });
+
+    it('uses an added schema id without its fragment as the base URI', () => {
+      const validator = new Validator(
+        { $ref: 'https://example.com/a.json#frag' },
+        '7'
+      );
+      validator.addSchema(
+        {
+          properties: { n: { $ref: '#/definitions/n' } },
+          definitions: { n: { type: 'number' } }
+        },
+        'https://example.com/a.json#frag'
+      );
+      expect(validator.validate({ n: 1 }).valid).to.equal(true);
+      expect(validator.validate({ n: 'a' }).valid).to.equal(false);
+    });
   });
 
   it('validate all array entries with nested errors', () => {
