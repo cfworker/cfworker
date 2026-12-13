@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import { Validator } from '../src/validator.js';
+import type { Schema } from '../src/types.js';
 
 describe('Validator', () => {
   it('validates', () => {
@@ -31,6 +32,35 @@ describe('Validator', () => {
 
     expect(validator.validate(true).valid).to.equal(true);
     expect(validator.validate('hello world').valid).to.equal(false);
+  });
+
+  it('does not let in-place applicators see annotations of a sibling $ref', () => {
+    const $defs = {
+      foo: { properties: { foo: true } },
+      first: { prefixItems: [true] }
+    };
+    const objectSchemas: Schema[] = [
+      { anyOf: [{ unevaluatedProperties: false }] },
+      { allOf: [{ unevaluatedProperties: false }] },
+      { oneOf: [{ unevaluatedProperties: false }] },
+      { if: {}, then: { unevaluatedProperties: false } },
+      { if: { not: {} }, else: { unevaluatedProperties: false } },
+      { dependentSchemas: { foo: { unevaluatedProperties: false } } }
+    ];
+    for (const schema of objectSchemas) {
+      const validator = new Validator(
+        { $ref: '#/$defs/foo', ...schema, $defs },
+        '2020-12'
+      );
+      const { valid } = validator.validate({ foo: 1 });
+      expect(valid, JSON.stringify(schema)).to.equal(false);
+    }
+
+    const validator = new Validator(
+      { $ref: '#/$defs/first', anyOf: [{ unevaluatedItems: false }], $defs },
+      '2020-12'
+    );
+    expect(validator.validate([1]).valid).to.equal(false);
   });
 
   it('keeps anchors of an embedded resource out of the enclosing resource', () => {
