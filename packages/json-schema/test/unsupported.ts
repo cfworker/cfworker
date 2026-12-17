@@ -469,13 +469,7 @@ export const unsupportedTests: Record<
   },
   'draft2019-09/optional/format/uri-reference': {
     'validation of URI References': {
-      'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
-    }
-  },
-  'draft2019-09/optional/format/uri': {
-    'validation of URIs': {
-      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft2019-09/optional/refOfUnknownKeyword': {
@@ -539,13 +533,7 @@ export const unsupportedTests: Record<
   },
   'draft2020-12/optional/format/uri-reference': {
     'validation of URI References': {
-      'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
-    }
-  },
-  'draft2020-12/optional/format/uri': {
-    'validation of URIs': {
-      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft2020-12/optional/refOfUnknownKeyword': {
@@ -577,11 +565,6 @@ export const unsupportedTests: Record<
   'draft2020-12/vocabulary': {
     'schema that uses custom metaschema with with no validation vocabulary': {
       'no validation: invalid number, but it still validates': true
-    }
-  },
-  'draft4/optional/format/uri': {
-    'validation of URIs': {
-      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft4/ref': {
@@ -619,13 +602,7 @@ export const unsupportedTests: Record<
   },
   'draft7/optional/format/uri-reference': {
     'validation of URI References': {
-      'a leading zero in the IPv4 part of an IPv6 literal': true,
       'a colon in the first segment of a relative-path reference': true
-    }
-  },
-  'draft7/optional/format/uri': {
-    'validation of URIs': {
-      'leading zero in an embedded IPv4 address is invalid': true
     }
   },
   'draft7/ref': {
