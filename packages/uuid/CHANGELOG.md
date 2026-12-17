@@ -1,5 +1,11 @@
 # @cfworker/uuid
 
+## 4.0.7
+
+### Patch Changes
+
+- 4215da9: Accept UUID versions 6, 7 and 8 and the Max UUID, which RFC 9562 defines, in `parseUuid`.
+
 ## 4.0.6
 
 ### Patch Changes
