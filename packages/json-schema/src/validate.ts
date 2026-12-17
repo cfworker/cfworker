@@ -350,7 +350,7 @@ export function validate(
     const errorsLength = errors.length;
     let anyValid = false;
     for (const [i, subSchema] of $anyOf.entries()) {
-      const subEvaluated: Evaluated = Object.create(evaluated);
+      const subEvaluated: Evaluated = Object.create(null);
       const result = validate(
         instance,
         subSchema,
@@ -385,7 +385,7 @@ export function validate(
     const errorsLength = errors.length;
     let allValid = true;
     for (const [i, subSchema] of $allOf.entries()) {
-      const subEvaluated: Evaluated = Object.create(evaluated);
+      const subEvaluated: Evaluated = Object.create(null);
       const result = validate(
         instance,
         subSchema,
@@ -419,7 +419,7 @@ export function validate(
     const keywordLocation = `${schemaLocation}/oneOf`;
     const errorsLength = errors.length;
     const matches = $oneOf.filter((subSchema, i) => {
-      const subEvaluated: Evaluated = Object.create(evaluated);
+      const subEvaluated: Evaluated = Object.create(null);
       const result = validate(
         instance,
         subSchema,
@@ -470,6 +470,7 @@ export function validate(
     if (conditionResult) {
       Object.assign(evaluated, ifEvaluated);
       if ($then !== undefined) {
+        const thenEvaluated: Evaluated = Object.create(null);
         const thenResult = validate(
           instance,
           $then,
@@ -479,9 +480,11 @@ export function validate(
           recursiveAnchor,
           instanceLocation,
           `${schemaLocation}/then`,
-          evaluated
+          thenEvaluated
         );
-        if (!thenResult.valid) {
+        if (thenResult.valid) {
+          Object.assign(evaluated, thenEvaluated);
+        } else {
           errors.push(
             {
               instanceLocation,
@@ -494,6 +497,7 @@ export function validate(
         }
       }
     } else if ($else !== undefined) {
+      const elseEvaluated: Evaluated = Object.create(null);
       const elseResult = validate(
         instance,
         $else,
@@ -503,9 +507,11 @@ export function validate(
         recursiveAnchor,
         instanceLocation,
         `${schemaLocation}/else`,
-        evaluated
+        elseEvaluated
       );
-      if (!elseResult.valid) {
+      if (elseResult.valid) {
+        Object.assign(evaluated, elseEvaluated);
+      } else {
         errors.push(
           {
             instanceLocation,
@@ -604,6 +610,7 @@ export function validate(
       for (const [key, dependentSchema] of Object.entries($dependentSchemas)) {
         const keywordLocation = `${schemaLocation}/dependentSchemas`;
         if (hasOwnProperty(instance, key)) {
+          const dependentEvaluated: Evaluated = Object.create(null);
           const result = validate(
             instance,
             dependentSchema,
@@ -613,9 +620,11 @@ export function validate(
             recursiveAnchor,
             instanceLocation,
             `${keywordLocation}/${encodePointer(key)}`,
-            evaluated
+            dependentEvaluated
           );
-          if (!result.valid) {
+          if (result.valid) {
+            Object.assign(evaluated, dependentEvaluated);
+          } else {
             errors.push(
               {
                 instanceLocation,
