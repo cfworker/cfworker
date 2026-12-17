@@ -568,6 +568,10 @@ export const unsupportedTests: Record<
     }
   },
   'draft4/ref': {
+    // Draft 4 ignores id beside $ref. We intentionally let it set the base URI
+    // to keep dereferencing consistent across drafts and avoid breaking schemas
+    // that rely on a root id to resolve a relative $ref.
+    // https://github.com/cfworker/cfworker/pull/371#issuecomment-7807779928
     '$ref prevents a sibling id from changing the base uri': {
       '$ref resolves to /definitions/base_foo, data does not validate': true,
       '$ref resolves to /definitions/base_foo, data validates': true
@@ -606,6 +610,8 @@ export const unsupportedTests: Record<
     }
   },
   'draft7/ref': {
+    // Draft 7 ignores $id beside $ref. We intentionally let it set the base
+    // URI for the same reasons as in draft4/ref above.
     '$ref prevents a sibling $id from changing the base uri': {
       '$ref resolves to /definitions/base_foo, data does not validate': true,
       '$ref resolves to /definitions/base_foo, data validates': true
