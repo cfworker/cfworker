@@ -367,15 +367,132 @@ describe('Validator', () => {
       {
         $id: 'https://example.com/real-id.json',
         $ref: '#/$defs/str',
-        $defs: { str: { type: 'string' } }
+        $defs: {
+          str: { $anchor: 's', type: 'string' },
+          num: { $dynamicAnchor: 'n', type: 'number' }
+        }
       },
       Object.create(null),
       new URL('https://example.com/retrieved-from.json')
     );
-    const schema = { $ref: 'https://example.com/retrieved-from.json' };
-    dereference(schema, lookup);
 
-    expect(validate('a', schema, '2020-12', lookup).valid).to.equal(true);
-    expect(validate(1, schema, '2020-12', lookup).valid).to.equal(false);
+    const rootRef = {
+      $id: 'https://example.com/root-ref.json',
+      $ref: 'https://example.com/retrieved-from.json'
+    };
+    dereference(rootRef, lookup);
+    expect(validate('a', rootRef, '2020-12', lookup).valid).to.equal(true);
+    expect(validate(1, rootRef, '2020-12', lookup).valid).to.equal(false);
+
+    const pointerRef = {
+      $id: 'https://example.com/pointer-ref.json',
+      $ref: 'https://example.com/retrieved-from.json#/$defs/str'
+    };
+    dereference(pointerRef, lookup);
+    expect(validate('a', pointerRef, '2020-12', lookup).valid).to.equal(true);
+    expect(validate(1, pointerRef, '2020-12', lookup).valid).to.equal(false);
+
+    const anchorRef = {
+      $id: 'https://example.com/anchor-ref.json',
+      $ref: 'https://example.com/retrieved-from.json#s'
+    };
+    dereference(anchorRef, lookup);
+    expect(validate('a', anchorRef, '2020-12', lookup).valid).to.equal(true);
+    expect(validate(1, anchorRef, '2020-12', lookup).valid).to.equal(false);
+
+    const dynamicRef = {
+      $id: 'https://example.com/dynamic-ref.json',
+      $dynamicRef: 'https://example.com/retrieved-from.json#n'
+    };
+    dereference(dynamicRef, lookup);
+    expect(validate(1, dynamicRef, '2020-12', lookup).valid).to.equal(true);
+    expect(validate('a', dynamicRef, '2020-12', lookup).valid).to.equal(false);
+  });
+
+  it('lets a schema with a matching $id replace a retrieval URI alias regardless of load order', () => {
+    const makeV2 = (): Schema => ({
+      $id: 'https://example.com/v2.json',
+      type: 'string',
+      $defs: {
+        item: { $anchor: 's', type: 'string' },
+        onlyV2: { type: 'boolean' },
+        ok: true
+      }
+    });
+    const makeLatest = (): Schema => ({
+      $id: 'https://example.com/latest.json',
+      type: 'number',
+      $defs: {
+        item: { type: 'number' },
+        ok: false
+      }
+    });
+
+    // Alias registered first, real $id second.
+    const aliasFirst = Object.create(null);
+    dereference(
+      makeV2(),
+      aliasFirst,
+      new URL('https://example.com/latest.json')
+    );
+    dereference(makeLatest(), aliasFirst);
+
+    // Real $id registered first, alias second.
+    const realFirst = Object.create(null);
+    dereference(makeLatest(), realFirst);
+    dereference(
+      makeV2(),
+      realFirst,
+      new URL('https://example.com/latest.json')
+    );
+
+    for (const lookup of [aliasFirst, realFirst]) {
+      const latestRoot = {
+        $id: 'https://example.com/check-latest-root.json',
+        $ref: 'https://example.com/latest.json'
+      };
+      dereference(latestRoot, lookup);
+      expect(validate(1, latestRoot, '2020-12', lookup).valid).to.equal(true);
+      expect(validate('a', latestRoot, '2020-12', lookup).valid).to.equal(
+        false
+      );
+
+      const latestItem = {
+        $id: 'https://example.com/check-latest-item.json',
+        $ref: 'https://example.com/latest.json#/$defs/item'
+      };
+      dereference(latestItem, lookup);
+      expect(validate(1, latestItem, '2020-12', lookup).valid).to.equal(true);
+      expect(validate('a', latestItem, '2020-12', lookup).valid).to.equal(
+        false
+      );
+
+      const latestOk = {
+        $id: 'https://example.com/check-latest-ok.json',
+        $ref: 'https://example.com/latest.json#/$defs/ok'
+      };
+      dereference(latestOk, lookup);
+      expect(validate(1, latestOk, '2020-12', lookup).valid).to.equal(false);
+
+      expect(lookup['https://example.com/latest.json#/$defs/onlyV2']).to.equal(
+        undefined
+      );
+      expect(lookup['https://example.com/latest.json#s']).to.equal(undefined);
+
+      const v2Item = {
+        $id: 'https://example.com/check-v2-item.json',
+        $ref: 'https://example.com/v2.json#s'
+      };
+      dereference(v2Item, lookup);
+      expect(validate('a', v2Item, '2020-12', lookup).valid).to.equal(true);
+      expect(validate(1, v2Item, '2020-12', lookup).valid).to.equal(false);
+    }
+
+    // Two distinct real schemas with the same $id still throw.
+    const dupLookup = Object.create(null);
+    dereference(makeLatest(), dupLookup);
+    expect(() => dereference(makeLatest(), dupLookup)).to.throw(
+      'Duplicate schema URI "https://example.com/latest.json".'
+    );
   });
 });

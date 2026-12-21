@@ -130,6 +130,7 @@ export function dereference(
   registerIdentifiers = true,
   embedded = false
 ): Record<string, Schema | boolean> {
+  let retrievalURI: string | undefined;
   if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
     const id: string = schema.$id || schema['id'];
     if (id && registerIdentifiers) {
@@ -140,14 +141,13 @@ export function dereference(
         url.hash = ''; // normalize hash https://url.spec.whatwg.org/#dom-url-hash
         if (basePointer === '') {
           // A document retrieved from one URI may identify itself with
-          // another. Keep it reachable by its retrieval URI too.
-          if (
-            !embedded &&
-            baseURI !== initialBaseURI &&
-            baseURI.href !== url.href &&
-            lookup[baseURI.href] === undefined
-          ) {
-            lookup[baseURI.href] = schema;
+          // another. Remember the retrieval URI so we can alias the document
+          // and its fragments under it once the walk completes.
+          if (!embedded && baseURI !== initialBaseURI) {
+            const normalizedRetrieval = baseURI.href.split('#')[0];
+            if (normalizedRetrieval !== url.href) {
+              retrievalURI = normalizedRetrieval;
+            }
           }
           baseURI = url;
         } else {
@@ -167,8 +167,31 @@ export function dereference(
 
   // compute the schema's URI and add it to the mapping.
   const schemaURI = baseURI.href + (basePointer ? '#' + basePointer : '');
-  if (lookup[schemaURI] !== undefined && lookup[schemaURI] !== schema) {
-    throw new Error(`Duplicate schema URI "${schemaURI}".`);
+  const existing = lookup[schemaURI];
+  if (existing !== undefined && existing !== schema) {
+    if (
+      basePointer === '' &&
+      typeof existing === 'object' &&
+      existing !== null &&
+      existing.__base_uri__ !== undefined &&
+      existing.__base_uri__ !== baseURI.href
+    ) {
+      // A real schema with this URI as its canonical base replaces any
+      // retrieval-URI alias (root and its aliased fragments/anchors).
+      const aliasBase = existing.__base_uri__;
+      const prefix = schemaURI + '#';
+      delete lookup[schemaURI];
+      for (const key of Object.keys(lookup)) {
+        if (
+          key.startsWith(prefix) &&
+          lookup[aliasBase + key.slice(schemaURI.length)] === lookup[key]
+        ) {
+          delete lookup[key];
+        }
+      }
+    } else {
+      throw new Error(`Duplicate schema URI "${schemaURI}".`);
+    }
   }
   lookup[schemaURI] = schema;
 
@@ -273,6 +296,20 @@ export function dereference(
         registerIdentifiers,
         embedded
       );
+    }
+  }
+
+  if (retrievalURI !== undefined && lookup[retrievalURI] === undefined) {
+    const canonicalBase = baseURI.href;
+    const prefix = canonicalBase + '#';
+    for (const key of Object.keys(lookup)) {
+      if (key === canonicalBase || key.startsWith(prefix)) {
+        const aliasKey = retrievalURI + key.slice(canonicalBase.length);
+        const target = lookup[key];
+        if (target !== undefined && lookup[aliasKey] === undefined) {
+          lookup[aliasKey] = target;
+        }
+      }
     }
   }
 
