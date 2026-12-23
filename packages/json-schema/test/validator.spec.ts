@@ -494,7 +494,8 @@ describe('Validator', () => {
     expect(() => dereference(makeLatest(), dupLookup)).to.throw(
       'Duplicate schema URI "https://example.com/latest.json".'
     );
- 
+  });
+
   it('rejects a colon in the first segment of a relative-path uri-reference', () => {
     const validator = new Validator({ format: 'uri-reference' }, '2020-12');
 
