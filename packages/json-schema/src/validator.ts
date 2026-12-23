@@ -1,9 +1,10 @@
 import { dereference } from './dereference.js';
+import { hasDynamicRef, SchemaLookup } from './schema-lookup.js';
 import { Schema, SchemaDraft, ValidationResult } from './types.js';
 import { validate } from './validate.js';
 
 export class Validator {
-  private readonly lookup: ReturnType<typeof dereference>;
+  private readonly lookup: SchemaLookup;
 
   constructor(
     private readonly schema: Schema | boolean,
@@ -19,7 +20,12 @@ export class Validator {
       this.schema,
       this.draft,
       this.lookup,
-      this.shortCircuit
+      this.shortCircuit,
+      null,
+      '#',
+      '#',
+      undefined,
+      this.draft === '2020-12' && this.lookup[hasDynamicRef] ? [] : null
     );
   }
 
