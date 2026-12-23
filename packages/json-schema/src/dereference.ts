@@ -82,6 +82,8 @@ export const ignoredKeyword: Record<string, boolean> = {
   $ref: true,
   $schema: true,
   $anchor: true,
+  $dynamicRef: true,
+  $dynamicAnchor: true,
   $vocabulary: true,
   $comment: true,
   default: true,
@@ -125,8 +127,10 @@ export function dereference(
   lookup: Record<string, Schema | boolean> = Object.create(null),
   baseURI: URL = initialBaseURI,
   basePointer = '',
-  registerIdentifiers = true
+  registerIdentifiers = true,
+  embedded = false
 ): Record<string, Schema | boolean> {
+  let retrievalURI: string | undefined;
   if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
     const id: string = schema.$id || schema['id'];
     if (id && registerIdentifiers) {
@@ -136,10 +140,19 @@ export function dereference(
       } else {
         url.hash = ''; // normalize hash https://url.spec.whatwg.org/#dom-url-hash
         if (basePointer === '') {
+          // A document retrieved from one URI may identify itself with
+          // another. Remember the retrieval URI so we can alias the document
+          // and its fragments under it once the walk completes.
+          if (!embedded && baseURI !== initialBaseURI) {
+            const normalizedRetrieval = baseURI.href.split('#')[0];
+            if (normalizedRetrieval !== url.href) {
+              retrievalURI = normalizedRetrieval;
+            }
+          }
           baseURI = url;
         } else {
           // An embedded schema resource: index it under its own base URI.
-          dereference(schema, lookup, baseURI);
+          dereference(schema, lookup, baseURI, '', true, true);
           // Then only add its JSON pointer URIs below the enclosing resource.
           // Its anchors and ids were resolved against its own base above;
           // resolving them again against the enclosing base would point the
@@ -154,8 +167,31 @@ export function dereference(
 
   // compute the schema's URI and add it to the mapping.
   const schemaURI = baseURI.href + (basePointer ? '#' + basePointer : '');
-  if (lookup[schemaURI] !== undefined && lookup[schemaURI] !== schema) {
-    throw new Error(`Duplicate schema URI "${schemaURI}".`);
+  const existing = lookup[schemaURI];
+  if (existing !== undefined && existing !== schema) {
+    if (
+      basePointer === '' &&
+      typeof existing === 'object' &&
+      existing !== null &&
+      existing.__base_uri__ !== undefined &&
+      existing.__base_uri__ !== baseURI.href
+    ) {
+      // A real schema with this URI as its canonical base replaces any
+      // retrieval-URI alias (root and its aliased fragments/anchors).
+      const aliasBase = existing.__base_uri__;
+      const prefix = schemaURI + '#';
+      delete lookup[schemaURI];
+      for (const key of Object.keys(lookup)) {
+        if (
+          key.startsWith(prefix) &&
+          lookup[aliasBase + key.slice(schemaURI.length)] === lookup[key]
+        ) {
+          delete lookup[key];
+        }
+      }
+    } else {
+      throw new Error(`Duplicate schema URI "${schemaURI}".`);
+    }
   }
   lookup[schemaURI] = schema;
 
@@ -164,11 +200,15 @@ export function dereference(
     return lookup;
   }
 
-  // set the schema's absolute URI.
+  // set the schema's absolute URI and the base URI of its schema resource.
   if (schema.__absolute_uri__ === undefined) {
     Object.defineProperty(schema, '__absolute_uri__', {
       enumerable: false,
       value: schemaURI
+    });
+    Object.defineProperty(schema, '__base_uri__', {
+      enumerable: false,
+      value: baseURI.href
     });
   }
 
@@ -190,9 +230,28 @@ export function dereference(
     });
   }
 
+  // if a $dynamicRef is found, resolve it's absolute URI.
+  if (
+    typeof schema.$dynamicRef === 'string' &&
+    schema.__absolute_dynamic_ref__ === undefined
+  ) {
+    const url = resolveURI(schema.$dynamicRef, baseURI);
+    Object.defineProperty(schema, '__absolute_dynamic_ref__', {
+      enumerable: false,
+      value: url.href
+    });
+  }
+
   // if an $anchor is found, compute it's URI and add it to the mapping.
   if (schema.$anchor && registerIdentifiers) {
     const url = resolveURI('#' + schema.$anchor, baseURI);
+    lookup[url.href] = schema;
+  }
+
+  // a $dynamicAnchor is also a plain anchor: $ref and a $dynamicRef that
+  // finds no dynamic match resolve it like an $anchor.
+  if (typeof schema.$dynamicAnchor === 'string' && registerIdentifiers) {
+    const url = resolveURI('#' + schema.$dynamicAnchor, baseURI);
     lookup[url.href] = schema;
   }
 
@@ -212,7 +271,8 @@ export function dereference(
             lookup,
             baseURI,
             `${keyBase}/${i}`,
-            registerIdentifiers
+            registerIdentifiers,
+            embedded
           );
         }
       }
@@ -223,11 +283,33 @@ export function dereference(
           lookup,
           baseURI,
           `${keyBase}/${encodePointer(subKey)}`,
-          registerIdentifiers
+          registerIdentifiers,
+          embedded
         );
       }
     } else {
-      dereference(subSchema, lookup, baseURI, keyBase, registerIdentifiers);
+      dereference(
+        subSchema,
+        lookup,
+        baseURI,
+        keyBase,
+        registerIdentifiers,
+        embedded
+      );
+    }
+  }
+
+  if (retrievalURI !== undefined && lookup[retrievalURI] === undefined) {
+    const canonicalBase = baseURI.href;
+    const prefix = canonicalBase + '#';
+    for (const key of Object.keys(lookup)) {
+      if (key === canonicalBase || key.startsWith(prefix)) {
+        const aliasKey = retrievalURI + key.slice(canonicalBase.length);
+        const target = lookup[key];
+        if (target !== undefined && lookup[aliasKey] === undefined) {
+          lookup[aliasKey] = target;
+        }
+      }
     }
   }
 

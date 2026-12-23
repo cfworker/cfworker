@@ -102,74 +102,6 @@ export const unsupportedTests: Record<
       'a trailing newline after a valid IRI is invalid': true
     }
   },
-  'draft2020-12/defs': {
-    'validate definition against metaschema': {
-      'invalid definition schema': true
-    }
-  },
-  'draft2020-12/dynamicRef': {
-    'multiple dynamic paths to the $dynamicRef keyword': {
-      'number list with string values': true,
-      'string list with number values': true
-    },
-    'A $dynamicRef to a $dynamicAnchor in the same schema resource behaves like a normal $ref to an $anchor':
-      {
-        'An array containing non-strings is invalid': true
-      },
-    'A $dynamicRef to an $anchor in the same schema resource behaves like a normal $ref to an $anchor':
-      {
-        'An array containing non-strings is invalid': true
-      },
-    'A $ref to a $dynamicAnchor in the same schema resource behaves like a normal $ref to an $anchor':
-      {
-        'An array of strings is valid': true,
-        'An array containing non-strings is invalid': true
-      },
-    'A $dynamicRef resolves to the first $dynamicAnchor still in scope that is encountered when the schema is evaluated':
-      {
-        'An array containing non-strings is invalid': true
-      },
-    'A $dynamicRef without anchor in fragment behaves identical to $ref': {
-      'An array of strings is invalid': true
-    },
-    "A $dynamicRef with intermediate scopes that don't include a matching $dynamicAnchor does not affect dynamic scope resolution":
-      {
-        'An array containing non-strings is invalid': true
-      },
-    'A $dynamicRef that initially resolves to a schema with a matching $dynamicAnchor resolves to the first $dynamicAnchor in the dynamic scope':
-      {
-        'The recursive part is not valid against the root': true
-      },
-    'after leaving a dynamic scope, it is not used by a $dynamicRef': {
-      'string matches /$defs/thingy, but the $dynamicRef does not stop here': true,
-      'first_scope is not in dynamic scope for the $dynamicRef': true
-    },
-    'strict-tree schema, guards against misspelled properties': {
-      'instance with misspelled field': true
-    },
-    'tests for implementation dynamic anchor and reference link': {
-      'incorrect extended schema': true
-    },
-    '$ref and $dynamicAnchor are independent of order - $defs first': {
-      'incorrect extended schema': true
-    },
-    '$ref and $dynamicAnchor are independent of order - $ref first': {
-      'incorrect extended schema': true
-    },
-    '$ref to $dynamicRef finds detached $dynamicAnchor': {
-      'non-number is invalid': true
-    },
-    '$dynamicRef points to a boolean schema': {
-      'follow $dynamicRef to a false schema': true
-    },
-    '$dynamicRef skips over intermediate resources - direct reference': {
-      'string property fails': true
-    },
-    '$dynamicRef avoids the root of each schema, but scopes are still registered':
-      {
-        'data is not sufficient for schema at second#/$defs/length': true
-      }
-  },
   'draft2020-12/format': {
     'email format': {
       'invalid email string is only an annotation by default': true
@@ -473,16 +405,6 @@ export const unsupportedTests: Record<
       mismatch: true
     }
   },
-  'draft2019-09/refRemote': {
-    'remote HTTP ref with different $id': {
-      'number is invalid': true,
-      'string is valid': true
-    },
-    'remote HTTP ref with different URN $id': {
-      'number is invalid': true,
-      'string is valid': true
-    }
-  },
   'draft2019-09/vocabulary': {
     'schema that uses custom metaschema with with no validation vocabulary': {
       'no validation: invalid number, but it still validates': true
@@ -492,12 +414,6 @@ export const unsupportedTests: Record<
     'refs to historic drafts are processed as historic drafts': {
       'first item not a string is valid': true
     }
-  },
-  'draft2020-12/optional/dynamicRef': {
-    '$dynamicRef skips over intermediate resources - pointer reference across resource boundary':
-      {
-        'string property fails': true
-      }
   },
   'draft2020-12/optional/format/hostname': {
     'validation of A-label (punycode) host names': {
@@ -530,26 +446,6 @@ export const unsupportedTests: Record<
     'reference internals of known non-applicator': {
       match: true,
       mismatch: true
-    }
-  },
-  'draft2020-12/refRemote': {
-    'remote HTTP ref with different $id': {
-      'number is invalid': true,
-      'string is valid': true
-    },
-    'remote HTTP ref with different URN $id': {
-      'number is invalid': true,
-      'string is valid': true
-    }
-  },
-  'draft2020-12/unevaluatedItems': {
-    'unevaluatedItems with $dynamicRef': {
-      'with no unevaluated items': true
-    }
-  },
-  'draft2020-12/unevaluatedProperties': {
-    'unevaluatedProperties with $dynamicRef': {
-      'with no unevaluated properties': true
     }
   },
   'draft2020-12/vocabulary': {
