@@ -72,7 +72,6 @@ export interface Schema {
   __absolute_recursive_ref__?: string;
   __absolute_dynamic_ref__?: string;
   __absolute_uri__?: string;
-  __base_uri__?: string;
 
   [key: string]: any;
 }

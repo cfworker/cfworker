@@ -55,13 +55,6 @@ function isMultipleOf(instance: number, divisor: number): boolean {
   );
 }
 
-/**
- * Base URIs of the schema resources on the current evaluation path,
- * outermost first. Draft 2020-12 `$dynamicRef` reads it.
- * https://json-schema.org/draft/2020-12/json-schema-core#section-7.1
- */
-const dynamicScope: string[] = [];
-
 export function validate(
   instance: any,
   schema: Schema | boolean,
@@ -71,56 +64,8 @@ export function validate(
   recursiveAnchor: Schema | null = null,
   instanceLocation = '#',
   schemaLocation = '#',
-  evaluated: Evaluated = Object.create(null)
-): ValidationResult {
-  const resource =
-    draft === '2020-12' && typeof schema === 'object' && schema !== null
-      ? schema.__base_uri__
-      : undefined;
-  if (
-    resource === undefined ||
-    dynamicScope[dynamicScope.length - 1] === resource
-  ) {
-    return validateSchema(
-      instance,
-      schema,
-      draft,
-      lookup,
-      shortCircuit,
-      recursiveAnchor,
-      instanceLocation,
-      schemaLocation,
-      evaluated
-    );
-  }
-  dynamicScope.push(resource);
-  try {
-    return validateSchema(
-      instance,
-      schema,
-      draft,
-      lookup,
-      shortCircuit,
-      recursiveAnchor,
-      instanceLocation,
-      schemaLocation,
-      evaluated
-    );
-  } finally {
-    dynamicScope.pop();
-  }
-}
-
-function validateSchema(
-  instance: any,
-  schema: Schema | boolean,
-  draft: SchemaDraft,
-  lookup: Record<string, Schema | boolean>,
-  shortCircuit: boolean,
-  recursiveAnchor: Schema | null,
-  instanceLocation: string,
-  schemaLocation: string,
-  evaluated: Evaluated
+  evaluated: Evaluated = Object.create(null),
+  dynamicScope: string[] | null = draft === '2020-12' ? [] : null
 ): ValidationResult {
   if (schema === true) {
     return { valid: true, errors: [] };
@@ -168,7 +113,6 @@ function validateSchema(
     $ref,
     $recursiveRef,
     $recursiveAnchor,
-    $dynamicRef,
     type: $type,
     const: $const,
     enum: $enum,
@@ -216,11 +160,22 @@ function validateSchema(
     pattern: $pattern,
 
     __absolute_ref__,
-    __absolute_recursive_ref__,
-    __absolute_dynamic_ref__
+    __absolute_recursive_ref__
   } = schema;
 
   const errors: OutputUnit[] = [];
+
+  // Track the schema resources on this validation path, outermost first.
+  let enteredResource = false;
+  if (dynamicScope !== null && schema.__absolute_uri__ !== undefined) {
+    const uri = schema.__absolute_uri__;
+    const hash = uri.indexOf('#');
+    const resource = hash === -1 ? uri : uri.slice(0, hash);
+    if (dynamicScope[dynamicScope.length - 1] !== resource) {
+      dynamicScope.push(resource);
+      enteredResource = true;
+    }
+  }
 
   if ($recursiveAnchor === true && recursiveAnchor === null) {
     recursiveAnchor = schema;
@@ -241,7 +196,8 @@ function validateSchema(
       refSchema,
       instanceLocation,
       keywordLocation,
-      evaluated
+      evaluated,
+      dynamicScope
     );
     if (!result.valid) {
       errors.push(
@@ -256,7 +212,10 @@ function validateSchema(
     }
   }
 
-  if ($dynamicRef !== undefined && draft === '2020-12') {
+  const subEvaluateds: Evaluated[] = [];
+
+  if (dynamicScope !== null && schema.$dynamicRef !== undefined) {
+    const { $dynamicRef, __absolute_dynamic_ref__ } = schema;
     const uri = __absolute_dynamic_ref__ || $dynamicRef;
     let refSchema = lookup[uri];
     if (refSchema === undefined) {
@@ -293,6 +252,10 @@ function validateSchema(
       }
     }
     const keywordLocation = `${schemaLocation}/$dynamicRef`;
+    // A sibling $ref must evaluate its own unevaluatedProperties/items
+    // before we merge the successful $dynamicRef annotations into the parent.
+    const subEvaluated: Evaluated =
+      $ref === undefined ? evaluated : Object.create(null);
     const result = validate(
       instance,
       refSchema,
@@ -302,9 +265,12 @@ function validateSchema(
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
-      evaluated
+      subEvaluated,
+      dynamicScope
     );
-    if (!result.valid) {
+    if (result.valid) {
+      if (subEvaluated !== evaluated) subEvaluateds.push(subEvaluated);
+    } else {
       errors.push(
         {
           instanceLocation,
@@ -338,7 +304,8 @@ function validateSchema(
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
-      evaluated
+      evaluated,
+      dynamicScope
     );
     if (!result.valid) {
       errors.push(
@@ -449,8 +416,9 @@ function validateSchema(
       shortCircuit,
       recursiveAnchor,
       instanceLocation,
-      keywordLocation /*,
-      evaluated*/
+      keywordLocation,
+      undefined,
+      dynamicScope
     );
     if (result.valid) {
       errors.push({
@@ -461,8 +429,6 @@ function validateSchema(
       });
     }
   }
-
-  let subEvaluateds: Array<Evaluated> = [];
 
   if ($anyOf !== undefined) {
     const keywordLocation = `${schemaLocation}/anyOf`;
@@ -479,7 +445,8 @@ function validateSchema(
         $recursiveAnchor === true ? recursiveAnchor : null,
         instanceLocation,
         `${keywordLocation}/${i}`,
-        subEvaluated
+        subEvaluated,
+        dynamicScope
       );
       errors.push(...result.errors);
       anyValid = anyValid || result.valid;
@@ -514,7 +481,8 @@ function validateSchema(
         $recursiveAnchor === true ? recursiveAnchor : null,
         instanceLocation,
         `${keywordLocation}/${i}`,
-        subEvaluated
+        subEvaluated,
+        dynamicScope
       );
       errors.push(...result.errors);
       allValid = allValid && result.valid;
@@ -548,7 +516,8 @@ function validateSchema(
         $recursiveAnchor === true ? recursiveAnchor : null,
         instanceLocation,
         `${keywordLocation}/${i}`,
-        subEvaluated
+        subEvaluated,
+        dynamicScope
       );
       errors.push(...result.errors);
       if (result.valid) {
@@ -584,7 +553,8 @@ function validateSchema(
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
-      ifEvaluated
+      ifEvaluated,
+      dynamicScope
     ).valid;
     if (conditionResult) {
       Object.assign(evaluated, ifEvaluated);
@@ -599,7 +569,8 @@ function validateSchema(
           recursiveAnchor,
           instanceLocation,
           `${schemaLocation}/then`,
-          thenEvaluated
+          thenEvaluated,
+          dynamicScope
         );
         if (thenResult.valid) {
           Object.assign(evaluated, thenEvaluated);
@@ -626,7 +597,8 @@ function validateSchema(
         recursiveAnchor,
         instanceLocation,
         `${schemaLocation}/else`,
-        elseEvaluated
+        elseEvaluated,
+        dynamicScope
       );
       if (elseResult.valid) {
         Object.assign(evaluated, elseEvaluated);
@@ -690,7 +662,9 @@ function validateSchema(
           shortCircuit,
           recursiveAnchor,
           subInstancePointer,
-          keywordLocation
+          keywordLocation,
+          undefined,
+          dynamicScope
         );
         if (!result.valid) {
           errors.push(
@@ -739,7 +713,8 @@ function validateSchema(
             recursiveAnchor,
             instanceLocation,
             `${keywordLocation}/${encodePointer(key)}`,
-            dependentEvaluated
+            dependentEvaluated,
+            dynamicScope
           );
           if (result.valid) {
             Object.assign(evaluated, dependentEvaluated);
@@ -783,7 +758,9 @@ function validateSchema(
               shortCircuit,
               recursiveAnchor,
               instanceLocation,
-              `${keywordLocation}/${encodePointer(key)}`
+              `${keywordLocation}/${encodePointer(key)}`,
+              undefined,
+              dynamicScope
             );
             if (!result.valid) {
               errors.push(
@@ -820,7 +797,9 @@ function validateSchema(
           shortCircuit,
           recursiveAnchor,
           subInstancePointer,
-          `${keywordLocation}/${encodePointer(key)}`
+          `${keywordLocation}/${encodePointer(key)}`,
+          undefined,
+          dynamicScope
         );
         // Covered by "properties" whether or not it is valid, so "additionalProperties"
         // must not apply to it. Only a valid result is an annotation for "unevaluatedProperties".
@@ -862,7 +841,9 @@ function validateSchema(
             shortCircuit,
             recursiveAnchor,
             subInstancePointer,
-            `${keywordLocation}/${encodePointer(pattern)}`
+            `${keywordLocation}/${encodePointer(pattern)}`,
+            undefined,
+            dynamicScope
           );
           // Covered by "patternProperties" whether or not it is valid; see "properties" above.
           thisEvaluated[key] = true;
@@ -899,7 +880,9 @@ function validateSchema(
           shortCircuit,
           recursiveAnchor,
           subInstancePointer,
-          keywordLocation
+          keywordLocation,
+          undefined,
+          dynamicScope
         );
         if (result.valid) {
           evaluated[key] = true;
@@ -931,7 +914,9 @@ function validateSchema(
             shortCircuit,
             recursiveAnchor,
             subInstancePointer,
-            keywordLocation
+            keywordLocation,
+            undefined,
+            dynamicScope
           );
           if (result.valid) {
             evaluated[key] = true;
@@ -984,7 +969,9 @@ function validateSchema(
           shortCircuit,
           recursiveAnchor,
           `${instanceLocation}/${i}`,
-          `${keywordLocation}/${i}`
+          `${keywordLocation}/${i}`,
+          undefined,
+          dynamicScope
         );
         evaluated[i] = true;
         if (!result.valid) {
@@ -1016,7 +1003,9 @@ function validateSchema(
             shortCircuit,
             recursiveAnchor,
             `${instanceLocation}/${i}`,
-            `${keywordLocation}/${i}`
+            `${keywordLocation}/${i}`,
+            undefined,
+            dynamicScope
           );
           evaluated[i] = true;
           if (!result.valid) {
@@ -1043,7 +1032,9 @@ function validateSchema(
             shortCircuit,
             recursiveAnchor,
             `${instanceLocation}/${i}`,
-            keywordLocation
+            keywordLocation,
+            undefined,
+            dynamicScope
           );
           evaluated[i] = true;
           if (!result.valid) {
@@ -1073,7 +1064,9 @@ function validateSchema(
             shortCircuit,
             recursiveAnchor,
             `${instanceLocation}/${i}`,
-            keywordLocation
+            keywordLocation,
+            undefined,
+            dynamicScope
           );
           evaluated[i] = true;
           if (!result.valid) {
@@ -1120,7 +1113,9 @@ function validateSchema(
             shortCircuit,
             recursiveAnchor,
             `${instanceLocation}/${j}`,
-            keywordLocation
+            keywordLocation,
+            undefined,
+            dynamicScope
           );
           if (result.valid) {
             evaluated[j] = true;
@@ -1173,7 +1168,9 @@ function validateSchema(
           shortCircuit,
           recursiveAnchor,
           `${instanceLocation}/${i}`,
-          keywordLocation
+          keywordLocation,
+          undefined,
+          dynamicScope
         );
         evaluated[i] = true;
         if (!result.valid) {
@@ -1328,6 +1325,10 @@ function validateSchema(
         error: `String does not match format "${$format}".`
       });
     }
+  }
+
+  if (enteredResource && dynamicScope !== null) {
+    dynamicScope.pop();
   }
 
   return { valid: errors.length === 0, errors };
