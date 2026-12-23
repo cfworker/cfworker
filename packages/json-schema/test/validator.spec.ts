@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import { dereference } from '../src/dereference.js';
+import { format } from '../src/format.js';
 import { Schema } from '../src/types.js';
 import { validate } from '../src/validate.js';
 import { Validator } from '../src/validator.js';
@@ -322,12 +323,105 @@ describe('Validator', () => {
       expect(validator.validate([1, 'a']).valid).to.equal(true);
     });
 
+    it('starts a fresh scope when a format calls another validator', () => {
+      const inner = new Validator(
+        {
+          $id: 'https://example.com/inner',
+          $dynamicRef: '#item',
+          $defs: { item: { $dynamicAnchor: 'item', type: 'number' } }
+        },
+        '2020-12'
+      );
+      inner.addSchema({
+        $id: 'https://example.com/outer',
+        $dynamicAnchor: 'item',
+        type: 'string'
+      });
+      const outer = new Validator(
+        {
+          $id: 'https://example.com/outer',
+          $dynamicRef: '#check',
+          $defs: {
+            check: { $dynamicAnchor: 'check', format: 'nested-validator' }
+          }
+        },
+        '2020-12'
+      );
+
+      format['nested-validator'] = value => inner.validate(value).valid;
+      try {
+        expect(inner.validate('a').valid).to.equal(false);
+        expect(outer.validate('a').valid).to.equal(false);
+      } finally {
+        delete format['nested-validator'];
+      }
+    });
+
+    it('enables dynamic scope when addSchema reuses an indexed schema', () => {
+      const validator = new Validator(
+        {
+          $id: 'https://example.com/root',
+          $defs: { item: { $dynamicAnchor: 'item', type: 'string' } },
+          properties: { list: { $ref: 'list' } }
+        },
+        '2020-12'
+      );
+      expect(validator.validate({}).valid).to.equal(true);
+
+      const list = {
+        $id: 'https://example.com/list',
+        items: { $dynamicRef: '#item' },
+        $defs: { item: { $dynamicAnchor: 'item', type: 'number' } }
+      };
+      dereference(list);
+      validator.addSchema(list);
+      expect(validator.validate({ list: ['a'] }).valid).to.equal(true);
+      expect(validator.validate({ list: [1] }).valid).to.equal(false);
+    });
+
+    it('keeps $dynamicRef annotations out of a sibling $ref', () => {
+      const validator = new Validator(
+        {
+          $dynamicRef: '#fields',
+          $ref: '#/$defs/closed',
+          $defs: {
+            fields: {
+              $dynamicAnchor: 'fields',
+              properties: { x: true },
+              prefixItems: [true]
+            },
+            closed: { unevaluatedProperties: false, unevaluatedItems: false }
+          }
+        },
+        '2020-12'
+      );
+      expect(validator.validate({ x: 1 }).valid).to.equal(false);
+      expect(validator.validate([1]).valid).to.equal(false);
+    });
+
+    it('merges annotations from both references into their parent', () => {
+      const validator = new Validator(
+        {
+          $dynamicRef: '#/$defs/a',
+          $ref: '#/$defs/b',
+          $defs: {
+            a: { properties: { a: true } },
+            b: { properties: { b: true } }
+          },
+          unevaluatedProperties: false
+        },
+        '2020-12'
+      );
+      expect(validator.validate({ a: 1, b: 2 }).valid).to.equal(true);
+      expect(validator.validate({ c: 3 }).valid).to.equal(false);
+    });
+
     it('leaves the dynamic scope empty after a validation that throws', () => {
       const broken = new Validator(
         {
           $id: 'https://example.com/broken.json',
           $dynamicAnchor: 'node',
-          $ref: 'https://example.com/missing.json'
+          $dynamicRef: 'https://example.com/missing.json'
         },
         '2020-12'
       );
@@ -407,6 +501,35 @@ describe('Validator', () => {
     dereference(dynamicRef, lookup);
     expect(validate(1, dynamicRef, '2020-12', lookup).valid).to.equal(true);
     expect(validate('a', dynamicRef, '2020-12', lookup).valid).to.equal(false);
+  });
+
+  it('keeps canonical IDs distinct from aliases when reusing a schema', () => {
+    const schema = { $id: 'schema.json' };
+    const first = new URL('https://example.com/a/schema.json');
+    const second = new URL('https://example.com/b/schema.json');
+    dereference(schema, Object.create(null), first);
+    const lookup = dereference(schema, Object.create(null), second);
+    expect(() => dereference({ $id: second.href }, lookup)).to.throw(
+      `Duplicate schema URI "${second.href}".`
+    );
+  });
+
+  it('adds and removes retrieval aliases without enumerating the shared lookup', () => {
+    const lookup = new Proxy(Object.create(null), {
+      ownKeys() {
+        throw new Error('Unexpected scan of the lookup.');
+      }
+    });
+    const latest = new URL('https://example.com/latest');
+    const nested = { $id: 'nested', $anchor: 'item' };
+    const schema = { $id: 'https://example.com/v2', $defs: { nested } };
+    dereference(schema, lookup, latest);
+    expect(lookup[latest.href + '#/$defs/nested']).to.equal(nested);
+    expect(lookup[latest.href + '#item']).to.equal(undefined);
+
+    dereference({ $id: latest.href }, lookup);
+    expect(lookup[latest.href + '#/$defs/nested']).to.equal(undefined);
+    expect(lookup['https://example.com/nested#item']).to.equal(nested);
   });
 
   it('lets a schema with a matching $id replace a retrieval URI alias regardless of load order', () => {
