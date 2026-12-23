@@ -399,11 +399,6 @@ export const unsupportedTests: Record<
       'contains "--" in the 3rd and 4th position': true
     }
   },
-  'draft2019-09/optional/format/uri-reference': {
-    'validation of URI References': {
-      'a colon in the first segment of a relative-path reference': true
-    }
-  },
   'draft2019-09/optional/refOfUnknownKeyword': {
     'reference internals of known non-applicator': {
       match: true,
@@ -445,11 +440,6 @@ export const unsupportedTests: Record<
       'ZERO WIDTH JOINER not preceded by Virama': true,
       'ZERO WIDTH JOINER not preceded by anything': true,
       'contains "--" in the 3rd and 4th position': true
-    }
-  },
-  'draft2020-12/optional/format/uri-reference': {
-    'validation of URI References': {
-      'a colon in the first segment of a relative-path reference': true
     }
   },
   'draft2020-12/optional/refOfUnknownKeyword': {
@@ -498,11 +488,6 @@ export const unsupportedTests: Record<
       'ZERO WIDTH JOINER not preceded by Virama': true,
       'ZERO WIDTH JOINER not preceded by anything': true,
       'contains "--" in the 3rd and 4th position': true
-    }
-  },
-  'draft7/optional/format/uri-reference': {
-    'validation of URI References': {
-      'a colon in the first segment of a relative-path reference': true
     }
   },
   'draft7/ref': {
