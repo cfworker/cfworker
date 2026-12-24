@@ -1,5 +1,15 @@
 # @cfworker/json-schema
 
+## 4.2.0
+
+### Minor Changes
+
+- aad2b76: Support draft 2020-12 `$dynamicRef` and `$dynamicAnchor`. A schema retrieved from one URI that identifies itself with a different `$id` is now also found by its retrieval URI. Closes #150.
+
+### Patch Changes
+
+- 612e8d4: Reject a colon in the first segment of a relative-path `uri-reference` (such as `1:b`) and prevent a valid scheme from backtracking into a scheme-less path when its authority is invalid.
+
 ## 4.1.9
 
 ### Patch Changes
