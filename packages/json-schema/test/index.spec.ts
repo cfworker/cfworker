@@ -6,10 +6,13 @@ import {
   ValidationResult
 } from '../src/index.js';
 import { remotes, suites } from './json-schema-test-suite.js';
-import { loadMeta } from './meta-schema.js';
+import { metaSchemas } from './meta-schema.js';
 import { unsupportedTests } from './unsupported.js';
 
 const remotesLookup = Object.create(null);
+for (const schema of metaSchemas) {
+  dereference(schema, remotesLookup);
+}
 for (const { name, schema } of remotes) {
   dereference(schema, remotesLookup, new URL(name));
 }
@@ -47,13 +50,11 @@ describe('json-schema', () => {
                 testKey(name, description1, description2)
               );
             }
-            (debug ? it.only : it)(description2, async () => {
+            (debug ? it.only : it)(description2, () => {
               if (debug) {
                 debugger;
               }
-              const metaLookup = await loadMeta();
               const lookup = {
-                ...metaLookup,
                 ...remotesLookup,
                 ...schemaLookup
               };

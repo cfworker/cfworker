@@ -1,41 +1,38 @@
-import { dereference, Schema } from '../src/index.js';
+import type { Schema } from '../src/index.js';
+import draft4 from './meta-schemas/draft-04/schema.json';
+import draft7 from './meta-schemas/draft-07/schema.json';
+import draft2019 from './meta-schemas/draft/2019-09/schema.json';
+import core2019 from './meta-schemas/draft/2019-09/meta/core.json';
+import applicator2019 from './meta-schemas/draft/2019-09/meta/applicator.json';
+import validation2019 from './meta-schemas/draft/2019-09/meta/validation.json';
+import metaData2019 from './meta-schemas/draft/2019-09/meta/meta-data.json';
+import format2019 from './meta-schemas/draft/2019-09/meta/format.json';
+import content2019 from './meta-schemas/draft/2019-09/meta/content.json';
+import draft2020 from './meta-schemas/draft/2020-12/schema.json';
+import core2020 from './meta-schemas/draft/2020-12/meta/core.json';
+import applicator2020 from './meta-schemas/draft/2020-12/meta/applicator.json';
+import validation2020 from './meta-schemas/draft/2020-12/meta/validation.json';
+import metaData2020 from './meta-schemas/draft/2020-12/meta/meta-data.json';
+import formatAnnotation2020 from './meta-schemas/draft/2020-12/meta/format-annotation.json';
+import content2020 from './meta-schemas/draft/2020-12/meta/content.json';
+import unevaluated2020 from './meta-schemas/draft/2020-12/meta/unevaluated.json';
 
-let lookup: Record<string, Schema> | undefined;
-
-export async function loadMeta() {
-  if (lookup) {
-    return lookup;
-  }
-  lookup = Object.create({});
-  const ids = [
-    'http://json-schema.org/draft-04/schema',
-    'http://json-schema.org/draft-07/schema',
-    'https://json-schema.org/draft/2019-09/schema',
-    'https://json-schema.org/draft/2019-09/meta/core',
-    'https://json-schema.org/draft/2019-09/meta/applicator',
-    'https://json-schema.org/draft/2019-09/meta/validation',
-    'https://json-schema.org/draft/2019-09/meta/meta-data',
-    'https://json-schema.org/draft/2019-09/meta/format',
-    'https://json-schema.org/draft/2019-09/meta/content',
-    'https://json-schema.org/draft/2020-12/schema',
-    'https://json-schema.org/draft/2020-12/meta/core',
-    'https://json-schema.org/draft/2020-12/meta/applicator',
-    'https://json-schema.org/draft/2020-12/meta/validation',
-    'https://json-schema.org/draft/2020-12/meta/meta-data',
-    'https://json-schema.org/draft/2020-12/meta/format-annotation',
-    'https://json-schema.org/draft/2020-12/meta/content',
-    'https://json-schema.org/draft/2020-12/meta/unevaluated'
-  ];
-
-  await Promise.all(
-    ids.map(async id => {
-      const response = await fetch(id);
-      const schema = await response.json();
-      dereference(schema, lookup);
-    })
-  );
-
-  Object.freeze(lookup);
-
-  return lookup;
-}
+export const metaSchemas = [
+  draft4,
+  draft7,
+  draft2019,
+  core2019,
+  applicator2019,
+  validation2019,
+  metaData2019,
+  format2019,
+  content2019,
+  draft2020,
+  core2020,
+  applicator2020,
+  validation2020,
+  metaData2020,
+  formatAnnotation2020,
+  content2020,
+  unevaluated2020
+] as Schema[];

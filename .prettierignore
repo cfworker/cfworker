@@ -1,2 +1,4 @@
 dist
 packages/json-schema/test/json-schema-test-suite.ts
+# Preserve the upstream JSON Schema meta-schemas byte for byte.
+packages/json-schema/test/meta-schemas/
