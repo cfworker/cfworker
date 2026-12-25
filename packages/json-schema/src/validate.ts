@@ -182,18 +182,23 @@ export function validate(
   }
 
   if ($recursiveRef === '#') {
-    const refSchema =
-      recursiveAnchor === null
-        ? (lookup[__absolute_recursive_ref__!] as Schema)
-        : recursiveAnchor;
+    // Resolves like $ref, unless the target has "$recursiveAnchor": true. Then
+    // the outermost schema with a $recursiveAnchor replaces it.
+    let refSchema = lookup[__absolute_recursive_ref__!] as Schema | undefined;
+    if (
+      recursiveAnchor !== null &&
+      (refSchema === undefined || refSchema.$recursiveAnchor === true)
+    ) {
+      refSchema = recursiveAnchor;
+    }
     const keywordLocation = `${schemaLocation}/$recursiveRef`;
     const result = validate(
       instance,
-      recursiveAnchor === null ? schema : recursiveAnchor,
+      refSchema!,
       draft,
       lookup,
       shortCircuit,
-      refSchema,
+      recursiveAnchor,
       instanceLocation,
       keywordLocation,
       evaluated,
@@ -442,7 +447,7 @@ export function validate(
         draft,
         lookup,
         shortCircuit,
-        $recursiveAnchor === true ? recursiveAnchor : null,
+        recursiveAnchor,
         instanceLocation,
         `${keywordLocation}/${i}`,
         subEvaluated,
@@ -478,7 +483,7 @@ export function validate(
         draft,
         lookup,
         shortCircuit,
-        $recursiveAnchor === true ? recursiveAnchor : null,
+        recursiveAnchor,
         instanceLocation,
         `${keywordLocation}/${i}`,
         subEvaluated,
@@ -513,7 +518,7 @@ export function validate(
         draft,
         lookup,
         shortCircuit,
-        $recursiveAnchor === true ? recursiveAnchor : null,
+        recursiveAnchor,
         instanceLocation,
         `${keywordLocation}/${i}`,
         subEvaluated,
