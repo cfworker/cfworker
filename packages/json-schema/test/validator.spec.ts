@@ -4,6 +4,7 @@ import { format } from '../src/format.js';
 import { Schema } from '../src/types.js';
 import { validate } from '../src/validate.js';
 import { Validator } from '../src/validator.js';
+import { metaSchemas } from './meta-schema.js';
 
 describe('Validator', () => {
   it('validates', () => {
@@ -617,6 +618,84 @@ describe('Validator', () => {
     expect(() => dereference(makeLatest(), dupLookup)).to.throw(
       'Duplicate schema URI "https://example.com/latest.json".'
     );
+  });
+
+  describe('$recursiveRef', () => {
+    it('checks subschemas in items against the full 2019-09 meta-schema', () => {
+      const id = 'https://json-schema.org/draft/2019-09/';
+      const validator = new Validator({ $ref: `${id}schema` }, '2019-09');
+      for (const schema of metaSchemas) {
+        if (schema.$id?.startsWith(id)) validator.addSchema(schema);
+      }
+
+      for (const items of [{ type: 'foo' }, [{ type: 'foo' }]]) {
+        expect(validator.validate({ items }).valid).to.equal(false);
+      }
+      for (const items of [{ type: 'string' }, [{ type: 'string' }], true]) {
+        expect(validator.validate({ items }).valid).to.equal(true);
+      }
+    });
+
+    for (const keyword of ['anyOf', 'allOf', 'oneOf']) {
+      it(`resolves to the outermost $recursiveAnchor inside ${keyword}`, () => {
+        const validator = new Validator(
+          {
+            $id: 'https://example.com/strict-tree',
+            $recursiveAnchor: true,
+            $ref: 'tree',
+            unevaluatedProperties: false
+          },
+          '2019-09'
+        );
+        validator.addSchema({
+          $id: 'https://example.com/tree',
+          $recursiveAnchor: true,
+          type: 'object',
+          properties: {
+            data: true,
+            next: { [keyword]: [{ $recursiveRef: '#' }] }
+          }
+        });
+
+        expect(validator.validate({ next: { data: 1 } }).valid).to.equal(true);
+        expect(validator.validate({ next: { daat: 1 } }).valid).to.equal(false);
+      });
+    }
+
+    it('behaves like $ref when its target has no $recursiveAnchor', () => {
+      const validator = new Validator(
+        {
+          $id: 'https://example.com/outer',
+          $recursiveAnchor: true,
+          $ref: 'list',
+          maxItems: 1
+        },
+        '2019-09'
+      );
+      validator.addSchema({
+        $id: 'https://example.com/list',
+        type: 'array',
+        items: { $recursiveRef: '#' }
+      });
+
+      expect(validator.validate([[[], []]]).valid).to.equal(true);
+      expect(validator.validate([[1]]).valid).to.equal(false);
+    });
+
+    it('uses the outer anchor when a schema is added under a second id', () => {
+      const tree: Schema = {
+        $recursiveAnchor: true,
+        type: 'object',
+        properties: { next: { $recursiveRef: '#' } }
+      };
+      for (const id of ['https://example.com/v1', 'https://example.com/v2']) {
+        const validator = new Validator({ $ref: id }, '2019-09');
+        validator.addSchema(tree, id);
+
+        expect(validator.validate({ next: {} }).valid).to.equal(true);
+        expect(validator.validate({ next: 1 }).valid).to.equal(false);
+      }
+    });
   });
 
   it('rejects a colon in the first segment of a relative-path uri-reference', () => {
