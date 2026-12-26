@@ -155,7 +155,7 @@ function time(full: boolean, str: string) {
   return utcMinute === 23 * 60 + 59;
 }
 
-const DATE_TIME_SEPARATOR = /t|\s/i;
+const DATE_TIME_SEPARATOR = /t| /i;
 function date_time(str: string) {
   // http://tools.ietf.org/html/rfc3339#section-5.6
   const [datePart, timePart, extra] = str.split(DATE_TIME_SEPARATOR);
