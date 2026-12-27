@@ -456,6 +456,157 @@ describe('Validator', () => {
     });
   });
 
+  describe('a $ref to a location that no keyword makes a schema', () => {
+    it('resolves a JSON Pointer into examples, enum, const and default', () => {
+      const schemas: Schema[] = [
+        { examples: [{ type: 'string' }], $ref: '#/examples/0' },
+        {
+          $defs: { e: { enum: [1, { type: 'string' }] } },
+          $ref: '#/$defs/e/enum/1'
+        },
+        {
+          $defs: { c: { const: { type: 'string' } } },
+          $ref: '#/$defs/c/const'
+        },
+        { default: { a: { b: { type: 'string' } } }, $ref: '#/default/a/b' }
+      ];
+      for (const schema of schemas) {
+        for (const draft of ['7', '2019-09', '2020-12'] as const) {
+          const validator = new Validator(schema, draft);
+          const text = `${draft} ${JSON.stringify(schema)}`;
+          expect(validator.validate('x').valid, text).to.equal(true);
+          expect(validator.validate(1).valid, text).to.equal(false);
+          // The second call finds the schema that the first call indexed.
+          expect(validator.validate(1).valid, text).to.equal(false);
+        }
+      }
+    });
+
+    it('resolves a boolean schema', () => {
+      const validator = new Validator(
+        {
+          examples: [true, false],
+          properties: {
+            any: { $ref: '#/examples/0' },
+            none: { $ref: '#/examples/1' }
+          }
+        },
+        '2020-12'
+      );
+
+      expect(validator.validate({ any: 1 }).valid).to.equal(true);
+      expect(validator.validate({ none: 1 }).valid).to.equal(false);
+    });
+
+    it('decodes the tokens of the pointer', () => {
+      const validator = new Validator(
+        {
+          default: { 'a/b~c d%': { type: 'string' } },
+          $ref: '#/default/a~1b~0c%20d%25'
+        },
+        '2020-12'
+      );
+
+      expect(validator.validate('x').valid).to.equal(true);
+      expect(validator.validate(1).valid).to.equal(false);
+    });
+
+    it('indexes the schema it finds, with its subschemas and references', () => {
+      const validator = new Validator(
+        {
+          $defs: { n: { type: 'number' } },
+          examples: [
+            {
+              properties: {
+                a: { $ref: '#/$defs/n' },
+                b: { $ref: '#/examples/0/properties/a' }
+              }
+            }
+          ],
+          $ref: '#/examples/0'
+        },
+        '2020-12',
+        false
+      );
+
+      expect(validator.validate({ a: 1, b: 2 }).valid).to.equal(true);
+      const { errors } = validator.validate({ a: 'x', b: 'y' });
+      expect(
+        errors
+          .filter(error => error.keyword === 'type')
+          .map(error => error.keywordLocation)
+      ).to.deep.equal([
+        '#/$ref/properties/a/$ref/type',
+        '#/$ref/properties/b/$ref/$ref/type'
+      ]);
+    });
+
+    it('resolves references in the schema against the enclosing $id', () => {
+      const validator = new Validator(
+        {
+          $id: 'https://example.com/root',
+          $defs: {
+            n: { type: 'string' },
+            inner: {
+              $id: 'https://example.com/inner',
+              $defs: { n: { type: 'number' } },
+              examples: [{ $ref: '#/$defs/n' }]
+            }
+          },
+          $ref: '#/$defs/inner/examples/0'
+        },
+        '2020-12'
+      );
+
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(validator.validate('x').valid).to.equal(false);
+    });
+
+    it('applies a $dynamicRef in the schema from the first validation', () => {
+      const validator = new Validator(
+        {
+          $defs: { text: { $dynamicAnchor: 'text', type: 'string' } },
+          examples: [{ $dynamicRef: '#text' }],
+          $ref: '#/examples/0'
+        },
+        '2020-12'
+      );
+
+      expect(validator.validate(1).valid).to.equal(false);
+      expect(validator.validate('x').valid).to.equal(true);
+    });
+
+    it('leaves a value that is not a schema unresolved', () => {
+      const schemas: Schema[] = [
+        { required: ['a'], $ref: '#/required' },
+        { required: ['a'], $ref: '#/required/0' },
+        { examples: [1], $ref: '#/examples/0' },
+        { default: null, $ref: '#/default' },
+        { examples: [{ type: 'string' }], $ref: '#/examples/1' },
+        { examples: [{ type: 'string' }], $ref: '#/examples/%FF' }
+      ];
+      for (const schema of schemas) {
+        const validator = new Validator(schema, '2020-12');
+        expect(() => validator.validate('x'), JSON.stringify(schema)).to.throw(
+          'Unresolved $ref'
+        );
+      }
+    });
+
+    it('does not take an $id in instance data for an identifier', () => {
+      const validator = new Validator(
+        {
+          $id: 'https://example.com/root',
+          enum: [{ $id: 'https://example.com/data', type: 'string' }],
+          properties: { a: { $ref: 'https://example.com/data' } }
+        },
+        '2020-12'
+      );
+
+      expect(() => validator.validate({ a: 1 })).to.throw('Unresolved $ref');
+    });
+  });
+
   it('finds a schema by its retrieval URI when its $id differs', () => {
     const lookup = dereference(
       {

@@ -399,12 +399,6 @@ export const unsupportedTests: Record<
       'contains "--" in the 3rd and 4th position': true
     }
   },
-  'draft2019-09/optional/refOfUnknownKeyword': {
-    'reference internals of known non-applicator': {
-      match: true,
-      mismatch: true
-    }
-  },
   'draft2019-09/vocabulary': {
     'schema that uses custom metaschema with with no validation vocabulary': {
       'no validation: invalid number, but it still validates': true
@@ -440,12 +434,6 @@ export const unsupportedTests: Record<
       'ZERO WIDTH JOINER not preceded by Virama': true,
       'ZERO WIDTH JOINER not preceded by anything': true,
       'contains "--" in the 3rd and 4th position': true
-    }
-  },
-  'draft2020-12/optional/refOfUnknownKeyword': {
-    'reference internals of known non-applicator': {
-      match: true,
-      mismatch: true
     }
   },
   'draft2020-12/vocabulary': {

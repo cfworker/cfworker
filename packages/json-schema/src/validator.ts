@@ -15,6 +15,18 @@ export class Validator {
   }
 
   public validate(instance: any): ValidationResult {
+    const tracksDynamicScope = this.lookup[hasDynamicRef] === true;
+    const result = this.run(instance);
+    // A $ref that validate resolves on demand can index the first $dynamicRef
+    // of the lookup. That run did not track the dynamic scope, so run again.
+    return this.draft === '2020-12' &&
+      !tracksDynamicScope &&
+      this.lookup[hasDynamicRef]
+      ? this.run(instance)
+      : result;
+  }
+
+  private run(instance: any): ValidationResult {
     return validate(
       instance,
       this.schema,

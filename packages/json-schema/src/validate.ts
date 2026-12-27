@@ -17,6 +17,76 @@ function hasOwnProperty(instance: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(instance, key);
 }
 
+/**
+ * Resolves a reference with a JSON Pointer to a location that dereference did
+ * not index, because no keyword gives a schema there: an item of "examples"
+ * or "enum", or a location below "default" or "const".
+ *
+ * dereference must not index these locations itself. They hold instance
+ * data, and an "$id" in instance data is not an identifier. Only a reference
+ * that points at such a location makes its value a schema. A value that is
+ * not an object or a boolean stays unresolved.
+ * https://json-schema.org/draft/2020-12/json-schema-core#section-9.4.2
+ */
+function resolvePointer(
+  uri: string,
+  lookup: Record<string, Schema | boolean>
+): Schema | boolean | undefined {
+  const hashIndex = uri.indexOf('#');
+  if (hashIndex === -1 || uri[hashIndex + 1] !== '/') {
+    return undefined;
+  }
+  const resource = uri.slice(0, hashIndex);
+  const tokens = uri.slice(hashIndex + 2).split('/');
+  let target: unknown = lookup[resource];
+  // The closest indexed schema above the target gives the base URI for the
+  // target, which differs from the resource when the pointer crosses an "$id".
+  let parentURI: string | undefined;
+  let parentDepth = 0;
+  for (let depth = 0; depth < tokens.length; depth++) {
+    if (typeof target !== 'object' || target === null) {
+      return undefined;
+    }
+    const absoluteURI = (target as Schema).__absolute_uri__;
+    if (absoluteURI !== undefined) {
+      parentURI = absoluteURI;
+      parentDepth = depth;
+    }
+    let key: string;
+    try {
+      key = decodeURIComponent(tokens[depth]!);
+    } catch {
+      return undefined;
+    }
+    key = key.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (!hasOwnProperty(target, key)) {
+      return undefined;
+    }
+    target = (target as Record<string, unknown>)[key];
+  }
+  if (target === true || target === false) {
+    lookup[uri] = target;
+    return target;
+  }
+  if (
+    typeof target !== 'object' ||
+    target === null ||
+    Array.isArray(target) ||
+    parentURI === undefined
+  ) {
+    return undefined;
+  }
+  const [base, pointer = ''] = parentURI.split('#');
+  dereference(
+    target as Schema,
+    lookup,
+    new URL(base!),
+    `${pointer}/${tokens.slice(parentDepth).join('/')}`
+  );
+  lookup[uri] = target as Schema;
+  return target as Schema;
+}
+
 function decimalInteger(
   value: number
 ): [coefficient: bigint, exponent: number] {
@@ -285,7 +355,7 @@ export function validate(
 
   if ($ref !== undefined) {
     const uri = __absolute_ref__ || $ref;
-    const refSchema = lookup[uri];
+    const refSchema = lookup[uri] ?? resolvePointer(uri, lookup);
     if (refSchema === undefined) {
       let message = `Unresolved $ref "${$ref}".`;
       if (__absolute_ref__ && __absolute_ref__ !== $ref) {
