@@ -43,8 +43,8 @@
     "build": "tshy",
     "typecheck": "tsc --project tsconfig.json",
     "clean": "tsc --build tsconfig.build.json --clean",
-    "pretest": "esbuild test/test.ts --target=esnext --bundle --format=esm --conditions=worker,browser --outdir=dist-test --ignore-annotations",
-    "test": "node ../../test.mjs"
+    "pretest": "esbuild test/test.ts test/legacy.ts --target=esnext --bundle --format=esm --conditions=worker,browser --outdir=dist-test --ignore-annotations",
+    "test": "node ../../test.mjs test webcrypto_modern_algorithms && node ../../test.mjs legacy"
   },
   "dependencies": {
     "rfc4648": "^1.5.4"

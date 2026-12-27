@@ -3,4 +3,5 @@ interface JsonWebKey {
   kid?: string;
   x5t?: string;
   n?: string;
+  pub?: string;
 }
