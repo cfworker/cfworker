@@ -651,4 +651,35 @@ describe('Validator', () => {
       expect(validator.validate(valid).valid, valid).to.equal(true);
     }
   });
+
+  it('only accepts T, t, or ASCII space as the date-time separator', () => {
+    const validator = new Validator({ format: 'date-time' }, '2020-12');
+
+    for (const valid of [
+      '1990-12-31T23:59:59Z',
+      '1990-12-31t23:59:59z',
+      '1990-12-31 23:59:59Z',
+      '1990-12-31 15:59:50.123-08:00'
+    ]) {
+      expect(validator.validate(valid).valid, JSON.stringify(valid)).to.equal(
+        true
+      );
+    }
+
+    for (const invalid of [
+      '1990-12-31\t23:59:59Z',
+      '1990-12-31\n23:59:59Z',
+      '1990-12-31\r23:59:59Z',
+      '1990-12-31\f23:59:59Z',
+      '1990-12-31\v23:59:59Z',
+      '1990-12-31\u00a023:59:59Z',
+      '1990-12-31\u300023:59:59Z',
+      '1990-12-31  23:59:59Z'
+    ]) {
+      expect(
+        validator.validate(invalid).valid,
+        JSON.stringify(invalid)
+      ).to.equal(false);
+    }
+  });
 });
