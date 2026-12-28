@@ -45,8 +45,17 @@ function normalizeURIFragment(fragment: string): string {
   return normalized;
 }
 
+// With the "u" flag a surrogate pair is one code point, so this matches a
+// surrogate only when it is not part of a pair.
+const loneSurrogate = /[\ud800-\udfff]/gu;
+
 function resolveURI(reference: string, baseURI: URL): URL {
-  const url = new URL(reference, baseURI.href);
+  // URL replaces a lone surrogate with U+FFFD. Encode it first as
+  // encodePointer does, so a reference can name a property with such a name.
+  const url = new URL(
+    reference.replace(loneSurrogate, encodePointer),
+    baseURI.href
+  );
   url.hash = url.hash ? normalizeURIFragment(url.hash.slice(1)) : '';
   return url;
 }
@@ -78,6 +87,7 @@ export const schemaMapKeyword: Record<string, boolean> = {
   definitions: true,
   properties: true,
   patternProperties: true,
+  dependencies: true,
   dependentSchemas: true
 };
 

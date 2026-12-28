@@ -202,6 +202,30 @@ describe('Validator', () => {
     ).to.equal(true);
   });
 
+  it('does not treat a property dependency named id as a schema URI', () => {
+    const validator = new Validator(
+      { $id: 'https://example.com/form', dependencies: { id: ['name'] } },
+      '7'
+    );
+
+    validator.addSchema({ $id: 'https://example.com/name' });
+    expect(validator.validate({ id: 1 }).valid).to.equal(false);
+    expect(validator.validate({ id: 1, name: 'Alice' }).valid).to.equal(true);
+  });
+
+  it('resolves $ref in a schema dependency named id', () => {
+    const validator = new Validator(
+      {
+        definitions: { named: { required: ['name'] } },
+        dependencies: { id: { $ref: '#/definitions/named' } }
+      },
+      '4'
+    );
+
+    expect(validator.validate({ id: 1 }).valid).to.equal(false);
+    expect(validator.validate({ id: 1, name: 'Alice' }).valid).to.equal(true);
+  });
+
   describe('issue #338 regressions', () => {
     it('defaults minContains to one when maxContains is present', () => {
       const validator = new Validator(
@@ -832,5 +856,103 @@ describe('Validator', () => {
         JSON.stringify(invalid)
       ).to.equal(false);
     }
+  });
+
+  // JSON allows a lone surrogate in a string (RFC 8259 section 8.2), and
+  // JSON.parse keeps it. encodeURI throws a URIError for such a string.
+  describe('a property name with a lone surrogate', () => {
+    const high = '\ud800';
+    const low = '\udfff';
+
+    it('validates under each keyword that visits properties', () => {
+      const cases: [schema: Schema, valid: object, invalid: object][] = [
+        [
+          { additionalProperties: { type: 'number' } },
+          { [high]: 1 },
+          { [high]: 'x' }
+        ],
+        [
+          { patternProperties: { '': { type: 'number' } } },
+          { [high]: 1 },
+          { [high]: 'x' }
+        ],
+        [
+          { unevaluatedProperties: { type: 'number' } },
+          { [high]: 1 },
+          { [high]: 'x' }
+        ],
+        [
+          { properties: { [high]: { type: 'number' } } },
+          { [high]: 1 },
+          { [high]: 'x' }
+        ],
+        [
+          { propertyNames: { maxLength: 1 } },
+          { [high]: 1 },
+          { [high + high]: 1 }
+        ],
+        [
+          { dependentSchemas: { [high]: { required: ['a'] } } },
+          { [high]: 1, a: 1 },
+          { [high]: 1 }
+        ]
+      ];
+      for (const [schema, valid, invalid] of cases) {
+        const validator = new Validator(schema, '2020-12');
+        const text = JSON.stringify(schema);
+        expect(validator.validate(valid).valid, text).to.equal(true);
+        expect(validator.validate(invalid).valid, text).to.equal(false);
+      }
+    });
+
+    it('validates an instance that JSON.parse returns', () => {
+      const validator = new Validator({ additionalProperties: false });
+
+      expect(validator.validate(JSON.parse('{"\\ud800": 1}')).valid).to.equal(
+        false
+      );
+    });
+
+    it('gives each property name its own instance location', () => {
+      const validator = new Validator(
+        { additionalProperties: { type: 'string' } },
+        '2020-12',
+        false
+      );
+      const { errors } = validator.validate({
+        [high]: 1,
+        [low]: 2,
+        [`a${high}/~#\u00e9`]: 3,
+        '\ud83d\ude00': 4,
+        '\ufffd': 5
+      });
+
+      expect(
+        errors
+          .filter(error => error.keyword === 'type')
+          .map(error => error.instanceLocation)
+      ).to.deep.equal([
+        '#/%ED%A0%80',
+        '#/%ED%BF%BF',
+        '#/a%ED%A0%80~1~0%23%C3%A9',
+        '#/%F0%9F%98%80',
+        '#/%EF%BF%BD'
+      ]);
+    });
+
+    it('indexes a schema under such a name and resolves a $ref to it', () => {
+      const $defs = { [high]: { type: 'string' }, [low]: { type: 'number' } };
+      for (const $ref of [`#/$defs/${high}`, '#/$defs/%ED%A0%80']) {
+        const validator = new Validator({ $ref, $defs }, '2020-12');
+        expect(validator.validate('x').valid, $ref).to.equal(true);
+        expect(validator.validate(1).valid, $ref).to.equal(false);
+      }
+      const validator = new Validator(
+        { $ref: `#/$defs/${low}`, $defs },
+        '2020-12'
+      );
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(validator.validate('x').valid).to.equal(false);
+    });
   });
 });
