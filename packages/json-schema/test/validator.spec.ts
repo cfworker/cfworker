@@ -202,6 +202,30 @@ describe('Validator', () => {
     ).to.equal(true);
   });
 
+  it('does not treat a property dependency named id as a schema URI', () => {
+    const validator = new Validator(
+      { $id: 'https://example.com/form', dependencies: { id: ['name'] } },
+      '7'
+    );
+
+    validator.addSchema({ $id: 'https://example.com/name' });
+    expect(validator.validate({ id: 1 }).valid).to.equal(false);
+    expect(validator.validate({ id: 1, name: 'Alice' }).valid).to.equal(true);
+  });
+
+  it('resolves $ref in a schema dependency named id', () => {
+    const validator = new Validator(
+      {
+        definitions: { named: { required: ['name'] } },
+        dependencies: { id: { $ref: '#/definitions/named' } }
+      },
+      '4'
+    );
+
+    expect(validator.validate({ id: 1 }).valid).to.equal(false);
+    expect(validator.validate({ id: 1, name: 'Alice' }).valid).to.equal(true);
+  });
+
   describe('issue #338 regressions', () => {
     it('defaults minContains to one when maxContains is present', () => {
       const validator = new Validator(
