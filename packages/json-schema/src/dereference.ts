@@ -78,6 +78,7 @@ export const schemaMapKeyword: Record<string, boolean> = {
   definitions: true,
   properties: true,
   patternProperties: true,
+  dependencies: true,
   dependentSchemas: true
 };
 
