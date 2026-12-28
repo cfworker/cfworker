@@ -646,7 +646,7 @@ export function validate(
         instanceLocation,
         keyword: 'maxProperties',
         keywordLocation: `${schemaLocation}/maxProperties`,
-        error: `Instance does not have at least ${$maxProperties} properties.`
+        error: `Instance has more than ${$maxProperties} properties.`
       });
     }
 
@@ -681,7 +681,7 @@ export function validate(
     }
 
     if ($dependentRequired !== undefined) {
-      const keywordLocation = `${schemaLocation}/dependantRequired`;
+      const keywordLocation = `${schemaLocation}/dependentRequired`;
       for (const key in $dependentRequired) {
         if (hasOwnProperty(instance, key)) {
           const required = $dependentRequired[key] as string[];
@@ -1223,7 +1223,7 @@ export function validate(
           keywordLocation: `${schemaLocation}/minimum`,
           error: `${instance} is less than ${
             $exclusiveMinimum ? 'or equal to ' : ''
-          } ${$minimum}.`
+          }${$minimum}.`
         });
       }
       if (
@@ -1237,7 +1237,7 @@ export function validate(
           keywordLocation: `${schemaLocation}/maximum`,
           error: `${instance} is greater than ${
             $exclusiveMaximum ? 'or equal to ' : ''
-          } ${$maximum}.`
+          }${$maximum}.`
         });
       }
     } else {
@@ -1262,7 +1262,7 @@ export function validate(
           instanceLocation,
           keyword: 'exclusiveMinimum',
           keywordLocation: `${schemaLocation}/exclusiveMinimum`,
-          error: `${instance} is less than ${$exclusiveMinimum}.`
+          error: `${instance} is less than or equal to ${$exclusiveMinimum}.`
         });
       }
       if ($exclusiveMaximum !== undefined && instance >= $exclusiveMaximum) {

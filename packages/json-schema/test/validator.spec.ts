@@ -804,4 +804,75 @@ describe('Validator', () => {
       expect(validator.validate('x').valid).to.equal(false);
     });
   });
+
+  describe('error output', () => {
+    const errorsOf = (schema: Schema, instance: any, draft?: '4') =>
+      new Validator(schema, draft ?? '2020-12', false)
+        .validate(instance)
+        .errors.map(({ keyword, keywordLocation, error }) => ({
+          keyword,
+          keywordLocation,
+          error
+        }));
+
+    it('locates a dependentRequired error at the dependentRequired keyword', () => {
+      expect(
+        errorsOf({ dependentRequired: { a: ['b'] } }, { a: 1 })
+      ).to.deep.equal([
+        {
+          keyword: 'dependentRequired',
+          keywordLocation: '#/dependentRequired',
+          error: 'Instance has "a" but does not have "b".'
+        }
+      ]);
+    });
+
+    it('says that an instance over maxProperties has too many properties', () => {
+      expect(errorsOf({ maxProperties: 1 }, { a: 1, b: 2 })).to.deep.equal([
+        {
+          keyword: 'maxProperties',
+          keywordLocation: '#/maxProperties',
+          error: 'Instance has more than 1 properties.'
+        }
+      ]);
+      expect(errorsOf({ minProperties: 1 }, {})).to.deep.equal([
+        {
+          keyword: 'minProperties',
+          keywordLocation: '#/minProperties',
+          error: 'Instance does not have at least 1 properties.'
+        }
+      ]);
+    });
+
+    it('says "or equal to" for both exclusive limits', () => {
+      expect(errorsOf({ exclusiveMinimum: 5 }, 5)).to.deep.equal([
+        {
+          keyword: 'exclusiveMinimum',
+          keywordLocation: '#/exclusiveMinimum',
+          error: '5 is less than or equal to 5.'
+        }
+      ]);
+      expect(errorsOf({ exclusiveMaximum: 5 }, 5)).to.deep.equal([
+        {
+          keyword: 'exclusiveMaximum',
+          keywordLocation: '#/exclusiveMaximum',
+          error: '5 is greater than or equal to 5.'
+        }
+      ]);
+    });
+
+    it('puts one space before the limit in a draft 4 error', () => {
+      const error = (schema: Schema, instance: number) =>
+        errorsOf(schema, instance, '4').map(e => e.error);
+
+      expect(error({ minimum: 5 }, 4)).to.deep.equal(['4 is less than 5.']);
+      expect(error({ maximum: 5 }, 6)).to.deep.equal(['6 is greater than 5.']);
+      expect(error({ minimum: 5, exclusiveMinimum: true }, 5)).to.deep.equal([
+        '5 is less than or equal to 5.'
+      ]);
+      expect(error({ maximum: 5, exclusiveMaximum: true }, 5)).to.deep.equal([
+        '5 is greater than or equal to 5.'
+      ]);
+    });
+  });
 });
