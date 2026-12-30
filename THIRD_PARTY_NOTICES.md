@@ -15,12 +15,12 @@ is included with the source data.
 ---
 
 ## punycode.js
-https://github.com/bestiejs/punycode.js
+https://github.com/mathiasbynens/punycode.js
 
 Used in:
 - packages/json-schema/src/ucs2-length.ts
 
-License: MIT
+License: [MIT](https://github.com/mathiasbynens/punycode.js/blob/main/LICENSE-MIT.txt)
 
 Copyright Mathias Bynens <https://mathiasbynens.be/>
 
@@ -50,6 +50,7 @@ https://github.com/ajv-validator/ajv
 
 Used in:
 - packages/json-schema/src/format.ts
+- packages/json-schema/src/ucs2-length.ts ([ucs2length](https://github.com/ajv-validator/ajv/blob/v6.12.1/lib/compile/ucs2length.js))
 
 License: MIT
 

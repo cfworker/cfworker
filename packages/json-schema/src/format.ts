@@ -62,6 +62,12 @@ function email(input: string, international: boolean): boolean {
   return HOSTNAME.test(host);
 }
 
+function hostname(input: string): boolean {
+  // Only labels with consecutive hyphens can be reserved by IDNA.
+  // A Punycode label can affect the bidi rules for the entire hostname.
+  return HOSTNAME.test(input) && (!input.includes('--') || idnHostname(input));
+}
+
 // optimized https://www.safaribooksonline.com/library/view/regular-expressions-cookbook/9780596802837/ch07s16.html
 const IPV4 =
   /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
@@ -93,7 +99,7 @@ export const format: Record<string, (s: string) => boolean> = {
   url: bind(URL_),
   email: str => email(str, false),
   'idn-email': str => email(str, true),
-  hostname: bind(HOSTNAME),
+  hostname,
   'idn-hostname': idnHostname,
   ipv4: bind(IPV4),
   ipv6: bind(IPV6),
