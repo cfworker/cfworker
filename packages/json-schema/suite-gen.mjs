@@ -20,7 +20,7 @@ for (const draft of [...drafts, 'total']) {
   counts[draft] = {
     runnable: 0,
     'of which unsupported': 0,
-    'format-annotation': 0,
+    'of which format-annotation': 0,
     blocked: 0
   };
 }
@@ -37,15 +37,14 @@ for (const [i, file] of files.entries()) {
     for (const [index, test] of tests.entries()) {
       if (!appliesToDraft(draft, test.compatibility)) continue;
       const count = test.tests.length;
-      if (test.tags?.includes('format-annotation')) {
-        row['format-annotation'] += count;
-        continue;
-      }
       const expected = unsupportedTests[name]?.[test.description];
       if (typeof expected === 'string') {
         row.blocked += count;
       } else {
         row.runnable += count;
+        if (test.tags?.includes('format-annotation')) {
+          row['of which format-annotation'] += count;
+        }
         if (expected) {
           row['of which unsupported'] += test.tests.filter(example =>
             Object.hasOwn(expected, example.description)
@@ -71,7 +70,7 @@ for (const draft of drafts) {
     counts.total[key] += counts[draft][key];
   }
 }
-console.log('JSON Schema examples by draft (format-annotation excluded)');
+console.log('JSON Schema examples by draft');
 console.table(counts);
 
 await writeFile(

@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { dereference, schemaKeyword } from '../src/dereference.js';
 import { format } from '../src/format.js';
-import { Schema } from '../src/types.js';
+import { Schema, ValidationOptions } from '../src/types.js';
 import { validate } from '../src/validate.js';
 import { Validator } from '../src/validator.js';
 import { metaSchemas } from './meta-schema.js';
@@ -38,6 +38,80 @@ describe('Validator', () => {
     expect(validator.validate('hello world').valid).to.equal(false);
   });
 
+  describe('format assertions', () => {
+    it('keeps optional checks enabled by default and for positional calls', () => {
+      const schema = { format: 'email' };
+      const lookup = dereference(schema);
+      const options: ValidationOptions = {
+        draft: '2020-12',
+        formatAssertions: false
+      };
+      const validator = new Validator(schema, options);
+      expect(validator.validate('invalid')).to.deep.equal({
+        valid: true,
+        errors: []
+      });
+      expect(validate('invalid', schema, options).valid).to.equal(true);
+
+      for (const shortCircuit of [undefined, true, false]) {
+        const other = new Validator(schema, '2020-12', shortCircuit);
+        expect(other.validate('invalid').valid).to.equal(false);
+        expect(
+          validate('invalid', schema, '2020-12', lookup, shortCircuit).valid
+        ).to.equal(false);
+      }
+      expect(new Validator(schema, {}).validate('invalid').valid).to.equal(
+        false
+      );
+      expect(
+        validate('invalid', schema, { formatAssertions: true }).valid
+      ).to.equal(false);
+      expect(validator.validate('invalid').valid).to.equal(true);
+    });
+
+    it('propagates through applicators and references without skipping other keywords', () => {
+      const id = 'https://example.com/address';
+      const validator = new Validator(
+        { properties: { addresses: { items: { allOf: [{ $ref: id }] } } } },
+        { draft: '2019-09', formatAssertions: false }
+      );
+      validator.addSchema(
+        { type: 'string', format: 'email', minLength: 2 },
+        id
+      );
+      expect(validator.validate({ addresses: ['invalid'] }).valid).to.equal(
+        true
+      );
+      expect(validator.validate({ addresses: ['x'] }).valid).to.equal(false);
+      expect(validator.validate({ addresses: [1] }).valid).to.equal(false);
+    });
+
+    it('allows collecting all errors while ignoring format', () => {
+      const schema: Schema = {
+        properties: { a: { format: 'email' }, b: false, c: false }
+      };
+      const data = { a: 'invalid', b: 1, c: 2 };
+      const options: ValidationOptions = {
+        draft: '7',
+        formatAssertions: false
+      };
+      const first = new Validator(schema, options);
+      const all = { ...options, shortCircuit: false };
+      const locations = (result: ReturnType<typeof validate>) =>
+        result.errors
+          .filter(error => error.keyword === 'false')
+          .map(error => error.instanceLocation);
+      expect(locations(first.validate(data))).to.deep.equal(['#/b']);
+      expect(
+        locations(new Validator(schema, all).validate(data))
+      ).to.deep.equal(['#/b', '#/c']);
+      expect(locations(validate(data, schema, all))).to.deep.equal([
+        '#/b',
+        '#/c'
+      ]);
+    });
+  });
+
   describe('draft selection', () => {
     it('ignores unevaluatedProperties in drafts 4 and 7 (#184)', () => {
       const schema: Schema = {
@@ -48,6 +122,11 @@ describe('Validator', () => {
       for (const draft of ['4', '7', '2019-09', '2020-12'] as const) {
         const expected = draft === '4' || draft === '7';
         const validator = new Validator(schema, draft);
+        const named = new Validator(schema, { draft });
+        expect(named.validate(data).valid, draft).to.equal(expected);
+        expect(validate(data, schema, { draft }).valid, draft).to.equal(
+          expected
+        );
         expect(validator.validate(data).valid, draft).to.equal(expected);
         expect(validate(data, schema, draft).valid, draft).to.equal(expected);
         expect(validator.validate({ name: 1 }).valid, draft).to.equal(false);
@@ -66,6 +145,9 @@ describe('Validator', () => {
       expect(validator.validate(1).valid).to.equal(true);
       expect(new Validator(schema, '2020-12').validate(1).valid).to.equal(true);
       expect(validate(1, schema, '2020-12').valid).to.equal(true);
+      const options: ValidationOptions = Object.freeze({ draft: '2020-12' });
+      expect(new Validator(schema, options).validate(1).valid).to.equal(true);
+      expect(validate(1, schema, options).valid).to.equal(true);
     });
 
     it('keeps the permissive defaults only when no draft is selected', () => {
@@ -73,6 +155,8 @@ describe('Validator', () => {
       const data = { list: [1] };
       expect(new Validator(schema).validate(data).valid).to.equal(false);
       expect(validate(data, schema).valid).to.equal(false);
+      expect(new Validator(schema, {}).validate(data).valid).to.equal(false);
+      expect(validate(data, schema, {}).valid).to.equal(false);
       expect(new Validator(schema, '2019-09').validate(data).valid).to.equal(
         true
       );
@@ -339,6 +423,20 @@ describe('Validator', () => {
       expect(() => assertion.validate('abc')).to.throw(
         'Unknown format "unknown-format"'
       );
+    });
+
+    it('honors an explicit format-assertion vocabulary when optional checks are off', () => {
+      const validator = new Validator(
+        { $schema, format: 'ipv4' },
+        {
+          draft: '2020-12',
+          formatAssertions: false
+        }
+      );
+      expect(validator.validate('invalid').valid).to.equal(true);
+      validator.addSchema(meta({ [prefix + 'format-assertion']: true }));
+      expect(validator.validate('invalid').valid).to.equal(false);
+      expect(validator.validate('127.0.0.1').valid).to.equal(true);
     });
 
     it('rejects unknown required vocabularies only when used as a meta-schema', () => {

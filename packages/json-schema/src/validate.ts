@@ -7,6 +7,7 @@ import {
   OutputUnit,
   Schema,
   SchemaDraft,
+  ValidationOptions,
   ValidationResult
 } from './types.js';
 import { ucs2length } from './ucs2-length.js';
@@ -59,9 +60,77 @@ function isMultipleOf(instance: number, divisor: number): boolean {
 export function validate(
   instance: any,
   schema: Schema | boolean,
+  options?: ValidationOptions,
+  lookup?: Record<string, Schema | boolean>
+): ValidationResult;
+export function validate(
+  instance: any,
+  schema: Schema | boolean,
   draft?: SchemaDraft,
+  lookup?: Record<string, Schema | boolean>,
+  shortCircuit?: boolean,
+  recursiveAnchor?: Schema | null,
+  instanceLocation?: string,
+  schemaLocation?: string,
+  evaluated?: Evaluated,
+  dynamicScope?: string[] | null
+): ValidationResult;
+export function validate(
+  instance: any,
+  schema: Schema | boolean,
+  draftOrOptions?: SchemaDraft | ValidationOptions,
   lookup: Record<string, Schema | boolean> = dereference(schema),
   shortCircuit = true,
+  recursiveAnchor?: Schema | null,
+  instanceLocation?: string,
+  schemaLocation?: string,
+  evaluated?: Evaluated,
+  dynamicScope?: string[] | null
+): ValidationResult {
+  const options = resolveOptions(draftOrOptions, shortCircuit);
+  return evaluate(
+    instance,
+    schema,
+    options.draft,
+    lookup,
+    options,
+    recursiveAnchor,
+    instanceLocation,
+    schemaLocation,
+    evaluated,
+    dynamicScope
+  );
+}
+
+export interface ResolvedOptions {
+  draft: SchemaDraft | undefined;
+  shortCircuit: boolean;
+  formatVocabulary: Vocabulary.Format | Vocabulary.FormatAssertion;
+}
+
+export function resolveOptions(
+  draftOrOptions: SchemaDraft | ValidationOptions | undefined,
+  shortCircuit: boolean
+): ResolvedOptions {
+  const options =
+    typeof draftOrOptions === 'object' ? draftOrOptions : undefined;
+  return {
+    draft: typeof draftOrOptions === 'string' ? draftOrOptions : options?.draft,
+    shortCircuit: options?.shortCircuit ?? shortCircuit,
+    // Custom dialects can require assertions even when optional checks are off.
+    formatVocabulary:
+      options?.formatAssertions === false
+        ? Vocabulary.FormatAssertion
+        : Vocabulary.Format
+  };
+}
+
+export function evaluate(
+  instance: any,
+  schema: Schema | boolean,
+  draft: SchemaDraft | undefined,
+  lookup: Record<string, Schema | boolean>,
+  options: ResolvedOptions,
   recursiveAnchor: Schema | null = null,
   instanceLocation = '#',
   schemaLocation = '#',
@@ -136,7 +205,8 @@ export function validate(
   const $const = draft === '4' ? undefined : validation?.const;
   const $enum = validation?.enum;
 
-  const $format = active & Vocabulary.Format ? schema.format : undefined;
+  const { shortCircuit, formatVocabulary } = options;
+  const $format = active & formatVocabulary ? schema.format : undefined;
   if (
     $format !== undefined &&
     active & Vocabulary.FormatAssertion &&
@@ -174,12 +244,12 @@ export function validate(
       refSchema = recursiveAnchor;
     }
     const keywordLocation = `${schemaLocation}/$recursiveRef`;
-    const result = validate(
+    const result = evaluate(
       instance,
       refSchema!,
       draft,
       lookup,
-      shortCircuit,
+      options,
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
@@ -243,12 +313,12 @@ export function validate(
     // before we merge the successful $dynamicRef annotations into the parent.
     const subEvaluated: Evaluated =
       $ref === undefined ? evaluated : Object.create(null);
-    const result = validate(
+    const result = evaluate(
       instance,
       refSchema,
       draft,
       lookup,
-      shortCircuit,
+      options,
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
@@ -282,12 +352,12 @@ export function validate(
       throw new Error(message);
     }
     const keywordLocation = `${schemaLocation}/$ref`;
-    const result = validate(
+    const result = evaluate(
       instance,
       refSchema,
       draft,
       lookup,
-      shortCircuit,
+      options,
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
@@ -395,12 +465,12 @@ export function validate(
 
   if ($not !== undefined) {
     const keywordLocation = `${schemaLocation}/not`;
-    const result = validate(
+    const result = evaluate(
       instance,
       $not,
       draft,
       lookup,
-      shortCircuit,
+      options,
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
@@ -423,12 +493,12 @@ export function validate(
     let anyValid = false;
     for (const [i, subSchema] of $anyOf.entries()) {
       const subEvaluated: Evaluated = Object.create(null);
-      const result = validate(
+      const result = evaluate(
         instance,
         subSchema,
         draft,
         lookup,
-        shortCircuit,
+        options,
         recursiveAnchor,
         instanceLocation,
         `${keywordLocation}/${i}`,
@@ -459,12 +529,12 @@ export function validate(
     let allValid = true;
     for (const [i, subSchema] of $allOf.entries()) {
       const subEvaluated: Evaluated = Object.create(null);
-      const result = validate(
+      const result = evaluate(
         instance,
         subSchema,
         draft,
         lookup,
-        shortCircuit,
+        options,
         recursiveAnchor,
         instanceLocation,
         `${keywordLocation}/${i}`,
@@ -494,12 +564,12 @@ export function validate(
     const errorsLength = errors.length;
     const matches = $oneOf.filter((subSchema, i) => {
       const subEvaluated: Evaluated = Object.create(null);
-      const result = validate(
+      const result = evaluate(
         instance,
         subSchema,
         draft,
         lookup,
-        shortCircuit,
+        options,
         recursiveAnchor,
         instanceLocation,
         `${keywordLocation}/${i}`,
@@ -533,12 +603,12 @@ export function validate(
     const $else = applicator?.else;
     const keywordLocation = `${schemaLocation}/if`;
     const ifEvaluated: Evaluated = Object.create(null);
-    const conditionResult = validate(
+    const conditionResult = evaluate(
       instance,
       $if,
       draft,
       lookup,
-      shortCircuit,
+      options,
       recursiveAnchor,
       instanceLocation,
       keywordLocation,
@@ -549,12 +619,12 @@ export function validate(
       Object.assign(evaluated, ifEvaluated);
       if ($then !== undefined) {
         const thenEvaluated: Evaluated = Object.create(null);
-        const thenResult = validate(
+        const thenResult = evaluate(
           instance,
           $then,
           draft,
           lookup,
-          shortCircuit,
+          options,
           recursiveAnchor,
           instanceLocation,
           `${schemaLocation}/then`,
@@ -577,12 +647,12 @@ export function validate(
       }
     } else if ($else !== undefined) {
       const elseEvaluated: Evaluated = Object.create(null);
-      const elseResult = validate(
+      const elseResult = evaluate(
         instance,
         $else,
         draft,
         lookup,
-        shortCircuit,
+        options,
         recursiveAnchor,
         instanceLocation,
         `${schemaLocation}/else`,
@@ -661,12 +731,12 @@ export function validate(
       const keywordLocation = `${schemaLocation}/propertyNames`;
       for (const key in instance) {
         const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-        const result = validate(
+        const result = evaluate(
           key,
           $propertyNames,
           draft,
           lookup,
-          shortCircuit,
+          options,
           recursiveAnchor,
           subInstancePointer,
           keywordLocation,
@@ -711,12 +781,12 @@ export function validate(
         const keywordLocation = `${schemaLocation}/dependentSchemas`;
         if (hasOwnProperty(instance, key)) {
           const dependentEvaluated: Evaluated = Object.create(null);
-          const result = validate(
+          const result = evaluate(
             instance,
             dependentSchema,
             draft,
             lookup,
-            shortCircuit,
+            options,
             recursiveAnchor,
             instanceLocation,
             `${keywordLocation}/${encodePointer(key)}`,
@@ -757,12 +827,12 @@ export function validate(
               }
             }
           } else {
-            const result = validate(
+            const result = evaluate(
               instance,
               propsOrSchema,
               draft,
               lookup,
-              shortCircuit,
+              options,
               recursiveAnchor,
               instanceLocation,
               `${keywordLocation}/${encodePointer(key)}`,
@@ -796,12 +866,12 @@ export function validate(
           continue;
         }
         const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-        const result = validate(
+        const result = evaluate(
           instance[key],
           propertySchema,
           draft,
           lookup,
-          shortCircuit,
+          options,
           recursiveAnchor,
           subInstancePointer,
           `${keywordLocation}/${encodePointer(key)}`,
@@ -840,12 +910,12 @@ export function validate(
           const subInstancePointer = `${instanceLocation}/${encodePointer(
             key
           )}`;
-          const result = validate(
+          const result = evaluate(
             instance[key],
             subSchema,
             draft,
             lookup,
-            shortCircuit,
+            options,
             recursiveAnchor,
             subInstancePointer,
             `${keywordLocation}/${encodePointer(pattern)}`,
@@ -879,12 +949,12 @@ export function validate(
           continue;
         }
         const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-        const result = validate(
+        const result = evaluate(
           instance[key],
           $additionalProperties,
           draft,
           lookup,
-          shortCircuit,
+          options,
           recursiveAnchor,
           subInstancePointer,
           keywordLocation,
@@ -913,12 +983,12 @@ export function validate(
           const subInstancePointer = `${instanceLocation}/${encodePointer(
             key
           )}`;
-          const result = validate(
+          const result = evaluate(
             instance[key],
             $unevaluatedProperties,
             draft,
             lookup,
-            shortCircuit,
+            options,
             recursiveAnchor,
             subInstancePointer,
             keywordLocation,
@@ -981,12 +1051,12 @@ export function validate(
       const keywordLocation = `${schemaLocation}/prefixItems`;
       const length2 = Math.min($prefixItems.length, length);
       for (; i < length2; i++) {
-        const result = validate(
+        const result = evaluate(
           instance[i],
           $prefixItems[i]!,
           draft,
           lookup,
-          shortCircuit,
+          options,
           recursiveAnchor,
           `${instanceLocation}/${i}`,
           `${keywordLocation}/${i}`,
@@ -1015,12 +1085,12 @@ export function validate(
       if (Array.isArray($items)) {
         const length2 = Math.min($items.length, length);
         for (; i < length2; i++) {
-          const result = validate(
+          const result = evaluate(
             instance[i],
             $items[i]!,
             draft,
             lookup,
-            shortCircuit,
+            options,
             recursiveAnchor,
             `${instanceLocation}/${i}`,
             `${keywordLocation}/${i}`,
@@ -1044,12 +1114,12 @@ export function validate(
         }
       } else {
         for (; i < length; i++) {
-          const result = validate(
+          const result = evaluate(
             instance[i],
             $items,
             draft,
             lookup,
-            shortCircuit,
+            options,
             recursiveAnchor,
             `${instanceLocation}/${i}`,
             keywordLocation,
@@ -1076,12 +1146,12 @@ export function validate(
       if (!stop && $additionalItems !== undefined) {
         const keywordLocation = `${schemaLocation}/additionalItems`;
         for (; i < length; i++) {
-          const result = validate(
+          const result = evaluate(
             instance[i],
             $additionalItems,
             draft,
             lookup,
-            shortCircuit,
+            options,
             recursiveAnchor,
             `${instanceLocation}/${i}`,
             keywordLocation,
@@ -1125,12 +1195,12 @@ export function validate(
         const errorsLength = errors.length;
         let contained = 0;
         for (let j = 0; j < length; j++) {
-          const result = validate(
+          const result = evaluate(
             instance[j],
             $contains,
             draft,
             lookup,
-            shortCircuit,
+            options,
             recursiveAnchor,
             `${instanceLocation}/${j}`,
             keywordLocation,
@@ -1180,12 +1250,12 @@ export function validate(
         if (evaluated[i]) {
           continue;
         }
-        const result = validate(
+        const result = evaluate(
           instance[i],
           $unevaluatedItems,
           draft,
           lookup,
-          shortCircuit,
+          options,
           recursiveAnchor,
           `${instanceLocation}/${i}`,
           keywordLocation,
