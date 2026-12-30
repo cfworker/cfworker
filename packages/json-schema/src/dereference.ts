@@ -65,6 +65,7 @@ export const schemaKeyword: Record<string, boolean> = {
   unevaluatedItems: true,
   items: true,
   contains: true,
+  contentSchema: true,
   additionalProperties: true,
   unevaluatedProperties: true,
   propertyNames: true,
@@ -347,12 +348,14 @@ function indexSchema(
         );
       }
     } else {
+      // Keep JSON Pointer targets under unknown keywords, but don't let
+      // identifiers or anchors anywhere inside them enter the lookup.
       indexSchema(
         subSchema,
         lookup,
         baseURI,
         keyBase,
-        registerIdentifiers,
+        registerIdentifiers && schemaKeyword[key] === true,
         keys
       );
     }

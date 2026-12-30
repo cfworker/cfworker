@@ -155,11 +155,8 @@ const bignum: UnsupportedCases = {
   }
 };
 
-const duplicateId =
-  'Duplicate schema URI "https://localhost:1234/unknownKeyword/my_identifier.json".';
 const unresolvedExample = /^Unresolved \$ref "#\/examples\/0"\./;
 const nonSchemas: UnsupportedCases = {
-  '$id inside an unknown keyword is not a real identifier ($defs)': duplicateId,
   'reference internals of known non-applicator': {
     match: unresolvedExample,
     mismatch: unresolvedExample
@@ -207,9 +204,6 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
   'draft2019-09/optional/bignum': bignum,
   'draft2020-12/optional/bignum': bignum,
 
-  'draft7/optional/non-schemas': {
-    '$id inside an unknown keyword is not a real identifier': duplicateId
-  },
   'draft2019-09/optional/non-schemas': nonSchemas,
   'draft2020-12/optional/non-schemas': nonSchemas,
 
