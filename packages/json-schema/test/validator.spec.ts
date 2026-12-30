@@ -776,6 +776,26 @@ describe('Validator', () => {
     });
   });
 
+  describe('hostname', () => {
+    const hostname = format['hostname']!;
+
+    it('reserves double hyphens in the third and fourth positions', () => {
+      expect(hostname('ab--cd.example')).to.equal(false);
+      expect(hostname('www.ab--cd')).to.equal(false);
+      expect(hostname('a--b.example')).to.equal(true);
+      expect(hostname('abc--d.example')).to.equal(true);
+    });
+
+    it('checks the whole ASCII hostname when a label is Punycode', () => {
+      expect(hostname('www.XN--BCHER-KVA.example')).to.equal(true);
+      expect(hostname('www.XN--X.example')).to.equal(false);
+      expect(hostname('bücher.example')).to.equal(false);
+      expect(hostname('a0.xn--4db')).to.equal(true);
+      expect(hostname('0a.xn--4db')).to.equal(false);
+      expect(hostname('xn--4db.0a')).to.equal(false);
+    });
+  });
+
   describe('idn-hostname', () => {
     const hostname = new Validator({ format: 'idn-hostname' }, '2020-12');
     const email = new Validator({ format: 'idn-email' }, '2020-12');

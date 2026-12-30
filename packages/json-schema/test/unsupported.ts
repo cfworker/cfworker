@@ -2,34 +2,6 @@
 // level, true expects a wrong validation result and a RegExp expects a throw.
 type UnsupportedCases = Record<string, string | Record<string, true | RegExp>>;
 
-const hostname: UnsupportedCases = {
-  'validation of A-label (punycode) host names': {
-    'invalid Punycode': true,
-    'contains illegal char U+302E Hangul single dot tone mark': true,
-    'Begins with a Spacing Combining Mark': true,
-    'Begins with a Nonspacing Mark': true,
-    'Begins with an Enclosing Mark': true,
-    'Exceptions that are DISALLOWED, right-to-left chars': true,
-    'Exceptions that are DISALLOWED, left-to-right chars': true,
-    "MIDDLE DOT with no preceding 'l'": true,
-    'MIDDLE DOT with nothing preceding': true,
-    "MIDDLE DOT with no following 'l'": true,
-    'MIDDLE DOT with nothing following': true,
-    'Greek KERAIA not followed by Greek': true,
-    'Greek KERAIA not followed by anything': true,
-    'Hebrew GERESH not preceded by Hebrew': true,
-    'Hebrew GERESH not preceded by anything': true,
-    'Hebrew GERSHAYIM not preceded by Hebrew': true,
-    'Hebrew GERSHAYIM not preceded by anything': true,
-    'KATAKANA MIDDLE DOT with no Hiragana, Katakana, or Han': true,
-    'KATAKANA MIDDLE DOT with no other characters': true,
-    'Arabic-Indic digits mixed with Extended Arabic-Indic digits': true,
-    'ZERO WIDTH JOINER not preceded by Virama': true,
-    'ZERO WIDTH JOINER not preceded by anything': true,
-    'contains "--" in the 3rd and 4th position': true
-  }
-};
-
 // JavaScript numbers round distinct JSON values to the same value in these cases.
 const precision: UnsupportedCases = {
   'maximum integer comparison': { 'just above the maximum is invalid': true },
@@ -85,9 +57,13 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
     }
   },
 
-  'draft7/format-hostname': hostname,
-  'draft2019-09/format-hostname': hostname,
-  'draft2020-12/format-hostname': hostname,
+  // Apply IDNA rules consistently across drafts. Draft 4 allows reserved
+  // labels such as ab--cd.example without checking for valid Punycode.
+  'draft4/format-hostname': {
+    'validation of host names without IDNA rules': {
+      '"--" in the 3rd and 4th position is valid': true
+    }
+  },
 
   'draft4/optional/bignum': {
     ...precision,
