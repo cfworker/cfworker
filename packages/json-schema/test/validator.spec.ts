@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { dereference } from '../src/dereference.js';
+import { dereference, schemaKeyword } from '../src/dereference.js';
 import { format } from '../src/format.js';
 import { Schema } from '../src/types.js';
 import { validate } from '../src/validate.js';
@@ -65,6 +65,60 @@ describe('Validator', () => {
       '2020-12'
     );
     expect(validator.validate([1]).valid).to.equal(false);
+  });
+
+  it('keeps the enclosing base URI for pointers into unknown keywords', () => {
+    const validator = new Validator(
+      {
+        $id: 'https://example.com/root',
+        $defs: { value: { type: 'number' } },
+        metadata: { $id: 'other', $ref: '#/$defs/value' },
+        $ref: '#/metadata'
+      },
+      '2020-12'
+    );
+
+    expect(validator.validate(1).valid).to.equal(true);
+    expect(validator.validate('a').valid).to.equal(false);
+  });
+
+  it('ignores ids and anchors even under known keywords nested in metadata', () => {
+    const lookup = dereference({
+      $id: 'https://example.com/root',
+      metadata: {
+        properties: {
+          value: { id: 'other' },
+          label: { $anchor: 'label' },
+          item: { $dynamicAnchor: 'item' }
+        }
+      }
+    });
+
+    expect(lookup['https://example.com/other']).to.equal(undefined);
+    expect(lookup['https://example.com/root#label']).to.equal(undefined);
+    expect(lookup['https://example.com/root#item']).to.equal(undefined);
+  });
+
+  it('registers ids under custom schema keywords', () => {
+    schemaKeyword['x-schema'] = true;
+    try {
+      const child = { $id: 'https://example.com/child' };
+      const lookup = dereference({ 'x-schema': child });
+      expect(lookup[child.$id]).to.equal(child);
+    } finally {
+      delete schemaKeyword['x-schema'];
+    }
+  });
+
+  it('still detects duplicate schema ids in contentSchema and $defs', () => {
+    const $id = 'https://example.com/shared';
+    expect(() =>
+      dereference({
+        contentMediaType: 'application/json',
+        contentSchema: { $id },
+        $defs: { other: { $id } }
+      })
+    ).to.throw('Duplicate schema URI "https://example.com/shared".');
   });
 
   it('keeps anchors of an embedded resource out of the enclosing resource', () => {
