@@ -776,6 +776,82 @@ describe('Validator', () => {
     });
   });
 
+  describe('idn-hostname', () => {
+    const hostname = new Validator({ format: 'idn-hostname' }, '2020-12');
+    const email = new Validator({ format: 'idn-email' }, '2020-12');
+
+    it('applies the same label rules after decoding Punycode', () => {
+      for (const host of ['bücher.example', 'XN--BCHER-KVA.example']) {
+        expect(hostname.validate(host).valid, host).to.equal(true);
+      }
+      for (const host of ['a·l.cat', 'xn--al-0ea.cat', '💡', 'xn--ds8h']) {
+        expect(hostname.validate(host).valid, host).to.equal(false);
+      }
+      expect(hostname.validate('xn--xy-lnf0lney10nca').valid).to.equal(false);
+      expect(hostname.validate('0a.xn--4db').valid).to.equal(false);
+    });
+
+    it('checks every joiner and every label in a bidirectional domain', () => {
+      for (const host of ['بي\u200cبي\u200cبي', 'a0.א', 'א.a0']) {
+        expect(hostname.validate(host).valid, host).to.equal(true);
+        expect(email.validate('user@' + host).valid, host).to.equal(true);
+      }
+      for (const host of ['क्\u200cषx\u200cy', '0a.א', 'א.0a']) {
+        expect(hostname.validate(host).valid, host).to.equal(false);
+        expect(email.validate('user@' + host).valid, host).to.equal(false);
+      }
+    });
+
+    it('maps and normalizes Unicode input before checking each label', () => {
+      // Jamo can compose into a syllable. A standalone jamo is disallowed.
+      expect(hostname.validate('\u1100\u1161.test').valid).to.equal(true);
+      expect(hostname.validate('\u1100.test').valid).to.equal(false);
+      expect(hostname.validate('a\u20d0b').valid).to.equal(false);
+      // The aleph symbol maps to a right-to-left Hebrew letter.
+      expect(hostname.validate('aℵb').valid).to.equal(false);
+      expect(hostname.validate('א\u0870א').valid).to.equal(true);
+      expect(hostname.validate('א\u1ac1א').valid).to.equal(true);
+    });
+
+    it('requires Punycode to encode an already normalized label', () => {
+      expect(hostname.validate('cafe\u0301').valid).to.equal(true);
+      expect(hostname.validate('xn--cafe-yvc').valid).to.equal(false);
+      expect(hostname.validate('xn--caf-dma').valid).to.equal(true);
+      expect(hostname.validate('xn--zca').valid).to.equal(true); // ß
+      expect(hostname.validate('xn--kkg').valid).to.equal(false); // ẞ
+    });
+
+    it('counts separators and the xn-- prefix in DNS length limits', () => {
+      const label = 'é'.repeat(57);
+      const domain = (label + '。').repeat(3) + 'a'.repeat(61);
+      expect(hostname.validate(label).valid).to.equal(true);
+      expect(hostname.validate(label + 'é').valid).to.equal(false);
+      expect(hostname.validate(domain).valid).to.equal(true);
+      expect(hostname.validate(domain + 'a').valid).to.equal(false);
+      expect(hostname.validate('a.'.repeat(126) + 'a').valid).to.equal(true);
+      expect(hostname.validate('a.'.repeat(127) + 'a').valid).to.equal(false);
+    });
+
+    it('rejects URL syntax and malformed labels without throwing', () => {
+      for (const host of [
+        'user@例.test',
+        '例.test:443',
+        '例.test/path',
+        '例.test?query',
+        '例.test#fragment',
+        '例.test\\path',
+        '例.%61',
+        '例.te\tst',
+        'xn--' + '9'.repeat(59),
+        '\ud800.test'
+      ]) {
+        expect(hostname.validate(host).valid, JSON.stringify(host)).to.equal(
+          false
+        );
+      }
+    });
+  });
+
   describe('idn-email', () => {
     const email = new Validator({ format: 'email' }, '2020-12');
     const idn = new Validator({ format: 'idn-email' }, '2020-12');
