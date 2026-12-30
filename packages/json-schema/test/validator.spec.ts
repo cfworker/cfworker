@@ -38,6 +38,148 @@ describe('Validator', () => {
     expect(validator.validate('hello world').valid).to.equal(false);
   });
 
+  describe('$vocabulary', () => {
+    const $schema = 'https://example.com/dialect';
+    const prefix = 'https://json-schema.org/draft/2020-12/vocab/';
+    function meta(vocabularies: Record<string, boolean>): Schema {
+      return {
+        $id: $schema,
+        $vocabulary: { [prefix + 'core']: true, ...vocabularies }
+      };
+    }
+
+    it('uses the registered meta-schema, even when added after validation', () => {
+      const schema: Schema = {
+        $schema,
+        required: ['value'],
+        properties: { value: { type: 'number' }, forbidden: false }
+      };
+      const validator = new Validator(schema, '2020-12');
+      expect(validator.validate({}).valid).to.equal(false);
+      validator.addSchema(meta({ [prefix + 'applicator']: true }));
+      expect(validator.validate({}).valid).to.equal(true);
+      expect(validator.validate({ value: 'a' }).valid).to.equal(true);
+      expect(validator.validate({ forbidden: 1 }).valid).to.equal(false);
+
+      const other = new Validator(schema, '2020-12');
+      other.addSchema(meta({ [prefix + 'validation']: false }));
+      expect(other.validate({}).valid).to.equal(false);
+      expect(other.validate({ value: 1, forbidden: 1 }).valid).to.equal(true);
+    });
+
+    it('inherits a dialect within a document and honors resource boundaries', () => {
+      const validator = new Validator(
+        {
+          $id: 'https://example.com/root',
+          $schema,
+          $defs: {
+            inherited: { $id: 'child', type: 'number' },
+            standard: {
+              $id: 'standard',
+              $schema: 'https://json-schema.org/draft/2020-12/schema',
+              type: 'number'
+            }
+          },
+          properties: {
+            a: { $ref: 'child' },
+            b: { $ref: '#/$defs/standard' },
+            c: { $ref: 'external' }
+          }
+        },
+        '2020-12'
+      );
+      validator.addSchema(meta({ [prefix + 'applicator']: true }));
+      validator.addSchema({
+        $id: 'https://example.com/external',
+        type: 'number'
+      });
+      expect(validator.validate({ a: 'a' }).valid).to.equal(true);
+      expect(validator.validate({ b: 'b' }).valid).to.equal(false);
+      expect(validator.validate({ c: 'c' }).valid).to.equal(false);
+    });
+
+    it('keeps format and unevaluated keywords separate from validation', () => {
+      const schema = { $schema, format: 'ipv4', unevaluatedProperties: false };
+      const validation = new Validator(schema, '2020-12');
+      validation.addSchema(meta({ [prefix + 'validation']: true }));
+      expect(validation.validate('invalid').valid).to.equal(true);
+      expect(validation.validate({ extra: 1 }).valid).to.equal(true);
+
+      const other = new Validator(schema, '2020-12');
+      other.addSchema(
+        meta({
+          [prefix + 'unevaluated']: true,
+          [prefix + 'format-assertion']: false
+        })
+      );
+      expect(other.validate('invalid').valid).to.equal(false);
+      expect(other.validate({ extra: 1 }).valid).to.equal(false);
+    });
+
+    it('uses the keywords defined by each applicator vocabulary', () => {
+      const schema = {
+        $schema,
+        prefixItems: [false],
+        unevaluatedProperties: false
+      };
+      const old = 'https://json-schema.org/draft/2019-09/vocab/';
+      const v2019 = new Validator(schema, '2019-09');
+      v2019.addSchema(
+        {
+          $vocabulary: { [old + 'core']: true, [old + 'applicator']: true }
+        },
+        $schema
+      );
+      expect(v2019.validate([1]).valid).to.equal(true);
+      expect(v2019.validate({ a: 1 }).valid).to.equal(false);
+
+      const v2020 = new Validator(schema, '2020-12');
+      v2020.addSchema(meta({ [prefix + 'applicator']: true }));
+      expect(v2020.validate([1]).valid).to.equal(false);
+      expect(v2020.validate({ a: 1 }).valid).to.equal(true);
+    });
+
+    it('keeps the built-in format policy when a standard meta-schema is loaded', () => {
+      const standard = 'https://json-schema.org/draft/2020-12/schema';
+      const validator = new Validator(
+        { $schema: standard, format: 'ipv4' },
+        '2020-12'
+      );
+      validator.addSchema(metaSchemas.find(schema => schema.$id === standard)!);
+      expect(validator.validate('invalid').valid).to.equal(false);
+    });
+
+    it('distinguishes format annotations from assertions in custom dialects', () => {
+      const annotation = new Validator({ $schema, format: 'ipv4' }, '2020-12');
+      annotation.addSchema(meta({ [prefix + 'format-annotation']: true }));
+      expect(annotation.validate('invalid').valid).to.equal(true);
+      const assertion = new Validator(
+        { $schema, format: 'unknown-format' },
+        '2020-12'
+      );
+      assertion.addSchema(meta({ [prefix + 'format-assertion']: true }));
+      expect(() => assertion.validate('abc')).to.throw(
+        'Unknown format "unknown-format"'
+      );
+    });
+
+    it('rejects unknown required vocabularies only when used as a meta-schema', () => {
+      const custom = meta({ 'https://example.com/unknown': true });
+      expect(validate(1, custom, '2020-12').valid).to.equal(true);
+      const validator = new Validator({ $schema }, '2020-12');
+      validator.addSchema(custom);
+      expect(() => validator.validate(1)).to.throw(
+        'https://example.com/unknown'
+      );
+    });
+
+    it('requires core when the meta-schema declares vocabularies', () => {
+      const validator = new Validator({ $schema }, '2019-09');
+      validator.addSchema({ $id: $schema, $vocabulary: {} });
+      expect(() => validator.validate(1)).to.throw('core vocabulary');
+    });
+  });
+
   it('does not let in-place applicators see annotations of a sibling $ref', () => {
     const $defs = {
       foo: { properties: { foo: true } },

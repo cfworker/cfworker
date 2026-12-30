@@ -10,8 +10,11 @@ import {
   ValidationResult
 } from './types.js';
 import { ucs2length } from './ucs2-length.js';
+import { activeVocabularies, Vocabulary } from './vocabulary.js';
 
 export type Evaluated = Record<string | number, boolean>;
+
+const emptySchema: Schema = Object.create(null);
 
 function hasOwnProperty(instance: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(instance, key);
@@ -109,14 +112,16 @@ export function validate(
       );
   }
 
+  const active = activeVocabularies(schema, draft, lookup);
   const {
     $ref,
     $recursiveRef,
     $recursiveAnchor,
-    type: $type,
-    const: $const,
-    enum: $enum,
-    required: $required,
+    __absolute_ref__,
+    __absolute_recursive_ref__
+  } = schema;
+
+  const {
     not: $not,
     anyOf: $anyOf,
     allOf: $allOf,
@@ -124,44 +129,58 @@ export function validate(
     if: $if,
     then: $then,
     else: $else,
-
-    format: $format,
-
     properties: $properties,
     patternProperties: $patternProperties,
     additionalProperties: $additionalProperties,
+    propertyNames: $propertyNames,
+    dependentSchemas: $dependentSchemas,
+    items: $items,
+    contains: $contains
+  } = active & Vocabulary.Applicator ? schema : emptySchema;
+
+  const $dependencies =
+    active & Vocabulary.Legacy ? schema.dependencies : undefined;
+  const $additionalItems =
+    active & Vocabulary.Applicator2019 ? schema.additionalItems : undefined;
+  const $prefixItems =
+    active & Vocabulary.Applicator2020 ? schema.prefixItems : undefined;
+
+  const {
     unevaluatedProperties: $unevaluatedProperties,
+    unevaluatedItems: $unevaluatedItems
+  } = active & Vocabulary.Unevaluated ? schema : emptySchema;
+
+  const {
+    type: $type,
+    const: $const,
+    enum: $enum,
+    required: $required,
     minProperties: $minProperties,
     maxProperties: $maxProperties,
-    propertyNames: $propertyNames,
     dependentRequired: $dependentRequired,
-    dependentSchemas: $dependentSchemas,
-    dependencies: $dependencies,
-
-    prefixItems: $prefixItems,
-    items: $items,
-    additionalItems: $additionalItems,
-    unevaluatedItems: $unevaluatedItems,
-    contains: $contains,
     minContains: $minContains,
     maxContains: $maxContains,
     minItems: $minItems,
     maxItems: $maxItems,
     uniqueItems: $uniqueItems,
-
     minimum: $minimum,
     maximum: $maximum,
     exclusiveMinimum: $exclusiveMinimum,
     exclusiveMaximum: $exclusiveMaximum,
     multipleOf: $multipleOf,
-
     minLength: $minLength,
     maxLength: $maxLength,
-    pattern: $pattern,
+    pattern: $pattern
+  } = active & Vocabulary.Validation ? schema : emptySchema;
 
-    __absolute_ref__,
-    __absolute_recursive_ref__
-  } = schema;
+  const $format = active & Vocabulary.Format ? schema.format : undefined;
+  if (
+    $format !== undefined &&
+    active & Vocabulary.FormatAssertion &&
+    !Object.hasOwn(format, $format)
+  ) {
+    throw new Error(`Unknown format "${$format}".`);
+  }
 
   const errors: OutputUnit[] = [];
 

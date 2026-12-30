@@ -109,20 +109,5 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
   'draft4/optional/zero-terminated-floats': {
     'some languages do not distinguish between different types of numeric value':
       { 'a float is not an integer even without fractional part': true }
-  },
-  'draft2019-09/vocabulary': {
-    'schema that uses custom metaschema with no validation vocabulary (recursive anchor)':
-      { 'no validation: invalid number, but it still validates': true },
-    '$schema after $defs still applies to $defs (recursive anchor)': {
-      'no validation: invalid number, but it still validates': true
-    }
-  },
-  'draft2020-12/vocabulary': {
-    'schema that uses custom metaschema with no validation vocabulary': {
-      'no validation: invalid number, but it still validates': true
-    },
-    '$schema after $defs still applies to $defs': {
-      'no validation: invalid number, but it still validates': true
-    }
   }
 };

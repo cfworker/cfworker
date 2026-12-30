@@ -1,5 +1,6 @@
 import { encodePointer } from './pointer.js';
 import {
+  dialects,
   hasDynamicRef,
   retrievalAliases,
   SchemaLookup
@@ -209,7 +210,8 @@ function indexSchema(
   baseURI: URL,
   basePointer: string,
   registerIdentifiers: boolean,
-  keys?: string[]
+  keys?: string[],
+  dialect?: string
 ): string | undefined {
   let canonicalURI: string | undefined;
   if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
@@ -226,12 +228,13 @@ function indexSchema(
           canonicalURI = url.href;
         } else {
           // An embedded schema resource: index it under its own base URI.
-          indexSchema(schema, lookup, baseURI, '', true);
+          indexSchema(schema, lookup, baseURI, '', true, undefined, dialect);
           // Then only add its JSON pointer URIs below the enclosing resource.
           // Its anchors and ids were resolved against its own base above;
           // resolving them again against the enclosing base would point the
           // enclosing resource's anchors at this schema.
           registerIdentifiers = false;
+          dialect = undefined;
         }
       }
     }
@@ -260,6 +263,21 @@ function indexSchema(
 
   if (schema === true || schema === false) {
     return;
+  }
+
+  // Each resource inherits its enclosing dialect unless it declares its
+  // own. Store the URI since the meta-schema may be added later.
+  if (basePointer === '' && schema.$schema) {
+    dialect = resolveURI(schema.$schema, baseURI).href.replace(/#$/, '');
+    if (
+      dialect === 'https://json-schema.org/draft/2019-09/schema' ||
+      dialect === 'https://json-schema.org/draft/2020-12/schema'
+    ) {
+      dialect = undefined;
+    }
+  }
+  if (dialect) {
+    (lookup[dialects] ??= new WeakMap()).set(schema, dialect);
   }
 
   // set the schema's absolute URI.
@@ -332,7 +350,8 @@ function indexSchema(
             baseURI,
             `${keyBase}/${i}`,
             registerIdentifiers,
-            keys
+            keys,
+            dialect
           );
         }
       }
@@ -344,7 +363,8 @@ function indexSchema(
           baseURI,
           `${keyBase}/${encodePointer(subKey)}`,
           registerIdentifiers,
-          keys
+          keys,
+          dialect
         );
       }
     } else {
@@ -356,7 +376,8 @@ function indexSchema(
         baseURI,
         keyBase,
         registerIdentifiers && schemaKeyword[key] === true,
-        keys
+        keys,
+        dialect
       );
     }
   }
