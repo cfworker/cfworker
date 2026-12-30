@@ -33,28 +33,30 @@ const result = validator.validate(7);
 
 ## Select a schema draft
 
-Pass a draft to `new Validator(schema, draft)` or `validate(instance, schema, draft)` to select which keywords apply. A supported draft declared with `$schema` takes precedence over the draft argument. If you omit both, the validator keeps its existing permissive keyword set.
+Pass a `ValidationOptions` object to `new Validator(schema, options)` or `validate(instance, schema, options)`. The `draft` option selects which keywords apply. A supported draft declared with `$schema` takes precedence. If you omit both, the validator keeps its existing permissive keyword set.
 
 ```js
 const schema = { type: 'object', unevaluatedProperties: false };
-new Validator(schema, '4').validate({ extra: true }).valid; // true
-new Validator(schema, '2019-09').validate({ extra: true }).valid; // false
+new Validator(schema, { draft: '4' }).validate({ extra: true }).valid; // true
+new Validator(schema, { draft: '2019-09' }).validate({ extra: true }).valid; // false
 ```
+
+Existing calls to `new Validator(schema, draft, shortCircuit)` and `validate(instance, schema, draft, lookup, shortCircuit)` still work. If you already have a schema lookup from `dereference`, you can pass it as the fourth argument to `validate(instance, schema, options, lookup)`.
 
 ## Format assertions
 
 By default, the validator checks known formats such as `email` and `date-time`. Set `formatAssertions` to `false` to treat `format` as an annotation. Other constraints still apply.
 
-```js
-import { Validator, validate } from '@cfworker/json-schema';
+```ts
+import { Validator, validate, type Schema, type ValidationOptions } from '@cfworker/json-schema';
 
-const schema = { type: 'string', format: 'email' };
-const options = { formatAssertions: false };
-const validator = new Validator(schema, '2020-12', options);
+const schema: Schema = { type: 'string', format: 'email' };
+const options: ValidationOptions = { draft: '2020-12', formatAssertions: false };
+const validator = new Validator(schema, options);
 
 validator.validate('invalid').valid; // true
 validator.validate(42).valid; // false
-validate('invalid', schema, '2020-12', undefined, options).valid; // true
+validate('invalid', schema, options).valid; // true
 ```
 
 The option applies to nested and referenced schemas. A custom dialect that declares the 2020-12 [Format-Assertion vocabulary](https://json-schema.org/draft/2020-12/json-schema-validation#section-7.2.2) still enforces formats.
@@ -81,7 +83,7 @@ const $schema = 'https://example.com/custom';
 const validator = new Validator({
   $schema,
   properties: { private: false, count: { minimum: 1 } }
-}, '2020-12');
+}, { draft: '2020-12' });
 
 validator.addSchema({
   $id: $schema,
@@ -99,11 +101,9 @@ If the meta-schema is unavailable or omits `$vocabulary`, the validator falls ba
 
 ## Include all errors
 
-By default the validator stops processing after the first error. Pass `{ shortCircuit: false }` to collect all errors. You can combine it with `formatAssertions` in the same options object. Passing a boolean still sets only `shortCircuit`.
+By default the validator stops processing after the first error. Set `shortCircuit` to `false` to collect all errors. You can combine it with `draft` and `formatAssertions` in the same options object.
 
 ```js
-const draft = '2019-09';
-
 const schema = {
   type: 'object',
   required: ['name', 'email', 'number', 'bool'],
@@ -115,7 +115,7 @@ const schema = {
   }
 };
 
-const validator = new Validator(schema, draft, { shortCircuit: false });
+const validator = new Validator(schema, { draft: '2019-09', shortCircuit: false });
 
 const result = validator.validate({
   name: 'hello',

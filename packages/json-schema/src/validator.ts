@@ -6,16 +6,26 @@ import {
   ValidationOptions,
   ValidationResult
 } from './types.js';
-import { validate } from './validate.js';
+import { evaluate, ResolvedOptions, resolveOptions } from './validate.js';
 
 export class Validator {
   private readonly lookup: SchemaLookup;
+  private readonly draft: SchemaDraft | undefined;
+  private readonly options: ResolvedOptions;
 
+  constructor(schema: Schema | boolean, options?: ValidationOptions);
+  constructor(
+    schema: Schema | boolean,
+    draft?: SchemaDraft,
+    shortCircuit?: boolean
+  );
   constructor(
     private readonly schema: Schema | boolean,
-    private readonly draft?: SchemaDraft,
-    private readonly options: boolean | ValidationOptions = true
+    draftOrOptions?: SchemaDraft | ValidationOptions,
+    shortCircuit = true
   ) {
+    this.options = resolveOptions(draftOrOptions, shortCircuit);
+    this.draft = this.options.draft;
     this.lookup = dereference(schema);
     if (typeof schema === 'object' && schema.$schema) {
       const dialect = this.lookup[dialects]?.get(schema);
@@ -24,7 +34,7 @@ export class Validator {
   }
 
   public validate(instance: any): ValidationResult {
-    return validate(
+    return evaluate(
       instance,
       this.schema,
       this.draft,

@@ -87,8 +87,8 @@ describe('json-schema', () => {
           }
 
           const options = test.tags?.includes('format-annotation')
-            ? { formatAssertions: false }
-            : undefined;
+            ? { draft, formatAssertions: false }
+            : { draft };
           let lookup: ReturnType<typeof dereference>;
           before(() => {
             lookup = loadSchemas(test);
@@ -103,7 +103,7 @@ describe('json-schema', () => {
                 debugger;
               }
               const run = () =>
-                validate(data, test.schema, draft, lookup, options).valid;
+                validate(data, test.schema, options, lookup).valid;
               if (expected instanceof RegExp) {
                 expect(run).to.throw(Error, expected);
               } else if (expected === true) {

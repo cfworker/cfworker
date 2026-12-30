@@ -4,5 +4,5 @@ export * from './format.js';
 export * from './pointer.js';
 export * from './types.js';
 export * from './ucs2-length.js';
-export * from './validate.js';
+export { validate, type Evaluated } from './validate.js';
 export * from './validator.js';
