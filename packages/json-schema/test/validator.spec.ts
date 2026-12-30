@@ -954,4 +954,34 @@ describe('Validator', () => {
       ]);
     });
   });
+
+  it('rejects leading zeros in ipv4 format and email ipv4 literals', () => {
+    const ipv4 = new Validator({ format: 'ipv4' }, '2020-12');
+    const email = new Validator({ format: 'email' }, '2020-12');
+
+    for (const valid of [
+      '0.0.0.0',
+      '10.0.0.1',
+      '127.0.0.1',
+      '192.168.1.1',
+      '255.255.255.255'
+    ]) {
+      expect(ipv4.validate(valid).valid, valid).to.equal(true);
+      expect(email.validate(`user@[${valid}]`).valid, valid).to.equal(true);
+    }
+
+    for (const invalid of [
+      '00.0.0.0',
+      '01.2.3.4',
+      '192.168.01.1',
+      '192.168.1.00',
+      '001.002.003.004',
+      '010.020.030.040'
+    ]) {
+      expect(ipv4.validate(invalid).valid, invalid).to.equal(false);
+      expect(email.validate(`user@[${invalid}]`).valid, invalid).to.equal(
+        false
+      );
+    }
+  });
 });
