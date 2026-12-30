@@ -1,5 +1,18 @@
 # @cfworker/json-schema
 
+## 4.3.0
+
+### Minor Changes
+
+- 824274b: Validate the `idn-email` format for email addresses with a Unicode local part, an internationalized domain, or both. The `email` format remains ASCII-only.
+- 8124db9: Validate `idn-hostname` for Unicode and Punycode hostnames. Internationalized domains in `idn-email` now use the same checks for joiners and bidirectional text.
+- 1f395b2: Validate the `iri` and `iri-reference` formats according to RFC 3987. Both accept internationalized identifiers, and `iri-reference` also accepts relative references.
+
+### Patch Changes
+
+- 6584bc2: Validate Punycode in the `hostname` format. Across all drafts, labels with hyphens in the third and fourth positions must be valid `xn--` labels.
+- 75e7698: Ignore schema identifiers and anchors under unknown keywords so they cannot conflict with real schemas. JSON Pointer references into these objects still work. If a custom keyword contains a schema, register it with `schemaKeyword['x-schema'] = true` before creating the validator.
+
 ## 4.2.1
 
 ### Patch Changes
