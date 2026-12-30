@@ -1,5 +1,15 @@
 # @cfworker/json-schema
 
+## 4.4.0
+
+### Minor Changes
+
+- 5d5211f: Honor `$vocabulary` in registered custom meta-schemas for drafts 2019-09 and 2020-12. Validation throws when a meta-schema requires an unsupported vocabulary.
+
+### Patch Changes
+
+- fa6e625: Use the draft declared in `$schema` or supplied to `Validator` or `validate` to select the applicable keywords. For example, drafts 4 and 7 now ignore `unevaluatedProperties`. References honor the target resource's draft, including references to subschemas by JSON Pointer.
+
 ## 4.3.0
 
 ### Minor Changes
