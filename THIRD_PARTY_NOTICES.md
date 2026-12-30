@@ -4,6 +4,16 @@ This project includes code derived from the following third-party projects.
 
 ---
 
+## Unicode Character Database
+
+`packages/json-schema/src/idn-properties.ts` contains character ranges derived
+from the [Unicode 17.0.0 Character Database](https://www.unicode.org/Public/17.0.0/ucd/extracted/)
+and [IDNA mapping table](https://www.unicode.org/Public/17.0.0/idna/IdnaMappingTable.txt).
+The [Unicode License v3](./packages/json-schema/src/UNICODE-LICENSE.txt)
+is included with the source data.
+
+---
+
 ## punycode.js
 https://github.com/bestiejs/punycode.js
 

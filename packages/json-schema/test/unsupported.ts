@@ -30,71 +30,6 @@ const hostname: UnsupportedCases = {
   }
 };
 
-const idnHostname: UnsupportedCases = {
-  'validation of internationalized host names': {
-    'illegal first char U+302E Hangul single dot tone mark': true,
-    'contains illegal char U+302E Hangul single dot tone mark': true,
-    'a single label of 64 characters is too long': true,
-    'invalid label, correct Punycode': true,
-    'invalid Punycode': true,
-    'U-label contains "--" in the 3rd and 4th position': true,
-    'U-label starts with a dash': true,
-    'U-label ends with a dash': true,
-    'U-label starts and ends with a dash': true,
-    'Begins with a Spacing Combining Mark': true,
-    'Begins with a Nonspacing Mark': true,
-    'Begins with an Enclosing Mark': true,
-    'Exceptions that are DISALLOWED, right-to-left chars': true,
-    'Exceptions that are DISALLOWED, left-to-right chars': true,
-    "MIDDLE DOT with no preceding 'l'": true,
-    'MIDDLE DOT with nothing preceding': true,
-    "MIDDLE DOT with no following 'l'": true,
-    'MIDDLE DOT with nothing following': true,
-    'Greek KERAIA not followed by Greek': true,
-    'Greek KERAIA not followed by anything': true,
-    'Hebrew GERESH not preceded by Hebrew': true,
-    'Hebrew GERESH not preceded by anything': true,
-    'Hebrew GERSHAYIM not preceded by Hebrew': true,
-    'Hebrew GERSHAYIM not preceded by anything': true,
-    'KATAKANA MIDDLE DOT with no Hiragana, Katakana, or Han': true,
-    'KATAKANA MIDDLE DOT with no other characters': true,
-    'Arabic-Indic digits mixed with Extended Arabic-Indic digits': true,
-    'ZERO WIDTH JOINER not preceded by Virama': true,
-    'ZERO WIDTH JOINER not preceded by anything': true,
-    'empty string': true,
-    'trailing newline is invalid': true,
-    'leading space is invalid': true,
-    'space inside a label is invalid': true,
-    'a label of only Arabic-Indic digits is invalid': true,
-    'zero width non-joiner must pass at every occurrence': true,
-    'Bidi domain name with a digit-first label is invalid': true,
-    'label starting with a digit before a right-to-left letter is invalid': true,
-    'left-to-right label containing a right-to-left letter is invalid': true,
-    'right-to-left label mixing both digit types is invalid': true,
-    'A-label that decodes to a disallowed code point is invalid': true,
-    'A-label that decodes to a Bidi rule violation is invalid': true,
-    'a U-label whose A-label form is longer than 63 octets is invalid': true,
-    'empty label between two dots is invalid': true,
-    'a name longer than 253 characters is invalid': true,
-    'A-label that decodes to only ASCII is invalid': true,
-    'non-canonical Punycode that does not re-encode to itself is invalid': true
-  },
-  'validation of separators in internationalized host names': {
-    'single dot': true,
-    'single ideographic full stop': true,
-    'single fullwidth full stop': true,
-    'single halfwidth ideographic full stop': true,
-    'leading dot': true,
-    'leading ideographic full stop': true,
-    'leading fullwidth full stop': true,
-    'leading halfwidth ideographic full stop': true,
-    'trailing dot': true,
-    'trailing ideographic full stop': true,
-    'trailing fullwidth full stop': true,
-    'trailing halfwidth ideographic full stop': true
-  }
-};
-
 // JavaScript numbers round distinct JSON values to the same value in these cases.
 const precision: UnsupportedCases = {
   'maximum integer comparison': { 'just above the maximum is invalid': true },
@@ -153,9 +88,6 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
   'draft7/format-hostname': hostname,
   'draft2019-09/format-hostname': hostname,
   'draft2020-12/format-hostname': hostname,
-  'draft7/format-idn-hostname': idnHostname,
-  'draft2019-09/format-idn-hostname': idnHostname,
-  'draft2020-12/format-idn-hostname': idnHostname,
 
   'draft4/optional/bignum': {
     ...precision,
