@@ -23,16 +23,26 @@ const JSON_POINTER_URI_FRAGMENT =
 const RELATIVE_JSON_POINTER =
   /^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
 
-const EMAIL_ADDRESS =
-  /^("(?:[\x20-\x21\x23-\x5b\x5d-\x7e]|\\[\x20-\x7e])*"|[a-z0-9.!#$%&'*+/=?^_`{|}~-]+)@(.+)$/i;
+// RFC 6531 section 3.3 extends atext and qtextSMTP with non-ASCII Unicode
+// scalar values. A backslash in a quoted string still escapes only ASCII.
+const EMAIL_LOCAL_PART =
+  /^(?:"(?:[\x20-\x21\x23-\x5b\x5d-\x7e\x80-\ud7ff\ue000-\u{10ffff}]|\\[\x20-\x7e])*"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~\x80-\ud7ff\ue000-\u{10ffff}-]+)$/u;
+const NON_ASCII = /[^\x00-\x7f]/;
 
-const EMAIL = (input: string) => {
-  const matches = input.match(EMAIL_ADDRESS);
-  if (!matches) return false;
+function email(input: string, international: boolean): boolean {
+  // A quoted local part can itself contain @.
+  const at = input.lastIndexOf('@');
+  if (at < 1 || at > 64 || at === input.length - 1) return false;
 
-  const name = matches[1];
-  const host = matches[2];
-  if (!name || !host || name.length > 64 || host.length > 253) return false;
+  const name = input.slice(0, at);
+  const host = input.slice(at + 1);
+  if (!EMAIL_LOCAL_PART.test(name)) return false;
+  if (
+    NON_ASCII.test(name) &&
+    (!international || new TextEncoder().encode(name).length > 64)
+  ) {
+    return false;
+  }
 
   if (
     name[0] !== '"' &&
@@ -47,8 +57,53 @@ const EMAIL = (input: string) => {
     return IPV4.test(address);
   }
 
+  if (international && NON_ASCII.test(host)) return idnEmailDomain(host);
   return HOSTNAME.test(host);
-};
+}
+
+// RFC 5892 sections 2.1 and 2.6. Check the characters before URL parsing
+// so that ports, paths, escapes and whitespace cannot change the domain.
+const IDN_DOMAIN_CHARS =
+  /^[\p{L}\p{Mn}\p{Mc}\p{Nd}\u00b7\u0375\u05f3\u05f4\u06fd\u06fe\u0f0b\u200c\u200d\u3007\u30fb.-]+$/u;
+const IDN_DISALLOWED = /[\u0640\u07fa\u302e\u302f\u3031-\u3035\u303b]/u;
+
+// RFC 5892 Appendix A.3–A.9. URL processing does not enforce these
+// contextual rules for Catalan, Greek, Hebrew, Japanese and Arabic.
+function validLabelContext(label: string): boolean {
+  if (/(?<![lL])\u00b7|\u00b7(?![lL])/u.test(label)) return false;
+  if (/\u0375(?!\p{Script=Greek})/u.test(label)) return false;
+  if (/(?<!\p{Script=Hebrew})[\u05f3\u05f4]/u.test(label)) return false;
+  if (
+    label.includes('\u30fb') &&
+    !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(label)
+  ) {
+    return false;
+  }
+  return !(/[\u0660-\u0669]/.test(label) && /[\u06f0-\u06f9]/.test(label));
+}
+
+function idnEmailDomain(host: string): boolean {
+  const domain = host.normalize('NFC').replace(/[\u3002\uff0e\uff61]/g, '.');
+  if (!IDN_DOMAIN_CHARS.test(domain) || IDN_DISALLOWED.test(domain)) {
+    return false;
+  }
+
+  for (const label of domain.split('.')) {
+    if (!NON_ASCII.test(label)) continue;
+    // Punycode would hide leading, trailing and reserved hyphens.
+    if (/^[-\p{M}]|-$|^..--/u.test(label)) return false;
+    if (!validLabelContext(label)) return false;
+  }
+
+  try {
+    // Use the platform's IDNA conversion. A non-numeric final label keeps
+    // the URL parser from interpreting a numeric last label as IPv4.
+    const ascii = new URL('https://' + domain + '.x').hostname;
+    return HOSTNAME.test(ascii.slice(0, -2));
+  } catch {
+    return false;
+  }
+}
 
 // optimized https://www.safaribooksonline.com/library/view/regular-expressions-cookbook/9780596802837/ch07s16.html
 const IPV4 =
@@ -79,7 +134,8 @@ export const format: Record<string, (s: string) => boolean> = {
   'iri-reference': iriReference,
   'uri-template': bind(URITEMPLATE),
   url: bind(URL_),
-  email: EMAIL,
+  email: str => email(str, false),
+  'idn-email': str => email(str, true),
   hostname: bind(HOSTNAME),
   ipv4: bind(IPV4),
   ipv6: bind(IPV6),

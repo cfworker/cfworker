@@ -30,37 +30,6 @@ const hostname: UnsupportedCases = {
   }
 };
 
-const idnEmail: UnsupportedCases = {
-  'validation of an internationalized e-mail addresses': {
-    'an invalid e-mail/idn e-mail address': true,
-    'a fullwidth commercial at is not a local-part separator': true,
-    'a dot before the local part is not valid': true,
-    'a dot after the local part is not valid': true,
-    'two subsequent dots inside the local part are not valid': true,
-    'an unquoted space in the local part is not valid': true,
-    'two unquoted @ signs are not valid': true,
-    'a comma in an unquoted local part is not valid': true,
-    'a comment in the local part is not valid': true,
-    'an unclosed double quote in the local part is not valid': true,
-    'text after the closing double quote is not valid': true,
-    'an unescaped double quote in an unquoted local part is not valid': true,
-    'a tab in the local part is not valid': true,
-    'local part is required': true,
-    'an empty string is not valid': true,
-    'a domain label starting with a hyphen is not valid': true,
-    'a domain label ending with a hyphen is not valid': true,
-    'a domain starting with a dot is not valid': true,
-    'a domain ending with a dot is not valid': true,
-    'two subsequent dots inside the domain are not valid': true,
-    'a space in the domain is not valid': true,
-    'a domain label starting with a combining mark is not valid': true,
-    'domain is required': true,
-    'a trailing line feed is not valid': true,
-    'a trailing carriage return is not valid': true,
-    'an octet greater than 255 in an address-literal is invalid': true
-  }
-};
-
 const idnHostname: UnsupportedCases = {
   'validation of internationalized host names': {
     'illegal first char U+302E Hangul single dot tone mark': true,
@@ -184,9 +153,6 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
   'draft7/format-hostname': hostname,
   'draft2019-09/format-hostname': hostname,
   'draft2020-12/format-hostname': hostname,
-  'draft7/format-idn-email': idnEmail,
-  'draft2019-09/format-idn-email': idnEmail,
-  'draft2020-12/format-idn-email': idnEmail,
   'draft7/format-idn-hostname': idnHostname,
   'draft2019-09/format-idn-hostname': idnHostname,
   'draft2020-12/format-idn-hostname': idnHostname,

@@ -776,6 +776,74 @@ describe('Validator', () => {
     });
   });
 
+  describe('idn-email', () => {
+    const email = new Validator({ format: 'email' }, '2020-12');
+    const idn = new Validator({ format: 'idn-email' }, '2020-12');
+
+    it('extends the local part and domain independently', () => {
+      for (const address of [
+        'δοκιμή@example.com',
+        'user@例え.テスト',
+        '"名@前\\"字"@例え.テスト',
+        'δοκιμή@[192.0.2.1]',
+        '名@[IPv6:::1]'
+      ]) {
+        expect(idn.validate(address).valid, address).to.equal(true);
+        expect(email.validate(address).valid, address).to.equal(false);
+      }
+      expect(idn.validate('"name\\é"@example.com').valid).to.equal(false);
+      expect(idn.validate('\ud800@example.com').valid).to.equal(false);
+      expect(idn.validate('user@\udfff.example').valid).to.equal(false);
+    });
+
+    it('counts the 64-octet local part limit in UTF-8', () => {
+      for (const name of ['é'.repeat(32), '🙂'.repeat(16)]) {
+        expect(idn.validate(name + '@example.com').valid).to.equal(true);
+        expect(idn.validate(name + 'x@example.com').valid).to.equal(false);
+      }
+    });
+
+    it('checks DNS length limits after converting Unicode labels to ASCII', () => {
+      const label = 'é'.repeat(57); // 63 octets in Punycode, including xn--
+      expect(idn.validate('a@' + label).valid).to.equal(true);
+      expect(idn.validate('a@' + label + 'é').valid).to.equal(false);
+
+      const domain = (label + '.').repeat(3) + 'a'.repeat(61);
+      expect(idn.validate('a@' + domain).valid).to.equal(true);
+      expect(idn.validate('a@' + domain + 'a').valid).to.equal(false);
+    });
+
+    it('checks punctuation and digits in the context of each domain label', () => {
+      for (const host of ['l·l.cat', 'α͵β', 'א׳ב', 'カ・ナ', 'ب٠.ب۰']) {
+        expect(idn.validate('user@' + host).valid, host).to.equal(true);
+      }
+      for (const host of ['a·l.cat', 'α͵', '׳ב', 'abc・.カ', 'ب٠۰']) {
+        expect(idn.validate('user@' + host).valid, host).to.equal(false);
+      }
+    });
+
+    it('treats the domain as a sequence of labels, including numeric labels', () => {
+      expect(idn.validate('user@例.123').valid).to.equal(true);
+      for (const host of [
+        '-例.test',
+        '例-.test',
+        'ab--例.test',
+        '例..test',
+        '例.test:80',
+        '例.test/path',
+        '例.test?query',
+        '例.test#fragment',
+        '例.test\\path',
+        '例.%61',
+        '例.te\tst',
+        '例.💡'
+      ]) {
+        const address = 'user@' + host;
+        expect(idn.validate(address).valid, address).to.equal(false);
+      }
+    });
+  });
+
   it('rejects a colon in the first segment of a relative-path uri-reference', () => {
     const validator = new Validator({ format: 'uri-reference' }, '2020-12');
 
