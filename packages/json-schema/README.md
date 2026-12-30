@@ -8,7 +8,7 @@
 
 A JSON schema validator that will run on Cloudflare workers. Supports drafts 4, 7, 2019-09, and 2020-12.
 
-We run the [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite) against all four supported drafts. The validator enforces known formats by default, so the runner excludes examples that expect `format` to act only as an annotation. It reports those exclusions and examples blocked by schema loading errors separately for each draft.
+We run the [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite) against all four supported drafts. The runner disables format assertions for examples tagged `format-annotation` and uses the default behavior for the other examples.
 
 [test/unsupported.ts](./test/unsupported.ts) tracks known validation differences and expected errors. The suite fails when a listed example starts passing, an expected error changes or an entry no longer matches an upstream test.
 
@@ -40,6 +40,24 @@ const schema = { type: 'object', unevaluatedProperties: false };
 new Validator(schema, '4').validate({ extra: true }).valid; // true
 new Validator(schema, '2019-09').validate({ extra: true }).valid; // false
 ```
+
+## Format assertions
+
+By default, the validator checks known formats such as `email` and `date-time`. Set `formatAssertions` to `false` to treat `format` as an annotation. Other constraints still apply.
+
+```js
+import { Validator, validate } from '@cfworker/json-schema';
+
+const schema = { type: 'string', format: 'email' };
+const options = { formatAssertions: false };
+const validator = new Validator(schema, '2020-12', options);
+
+validator.validate('invalid').valid; // true
+validator.validate(42).valid; // false
+validate('invalid', schema, '2020-12', undefined, options).valid; // true
+```
+
+The option applies to nested and referenced schemas. A custom dialect that declares the 2020-12 [Format-Assertion vocabulary](https://json-schema.org/draft/2020-12/json-schema-validation#section-7.2.2) still enforces formats.
 
 ## Add schemas
 
@@ -81,11 +99,9 @@ If the meta-schema is unavailable or omits `$vocabulary`, the validator falls ba
 
 ## Include all errors
 
-By default the validator stops processing after the first error. Set the `shortCircuit` parameter to `false` to emit all errors.
+By default the validator stops processing after the first error. Pass `{ shortCircuit: false }` to collect all errors. You can combine it with `formatAssertions` in the same options object. Passing a boolean still sets only `shortCircuit`.
 
 ```js
-const shortCircuit = false;
-
 const draft = '2019-09';
 
 const schema = {
@@ -99,7 +115,7 @@ const schema = {
   }
 };
 
-const validator = new Validator(schema, draft, shortCircuit);
+const validator = new Validator(schema, draft, { shortCircuit: false });
 
 const result = validator.validate({
   name: 'hello',

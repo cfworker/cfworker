@@ -38,6 +38,74 @@ describe('Validator', () => {
     expect(validator.validate('hello world').valid).to.equal(false);
   });
 
+  describe('format assertions', () => {
+    it('keeps the default and boolean arguments independent of the opt-out', () => {
+      const schema = { format: 'email' };
+      const lookup = dereference(schema);
+      const options = { formatAssertions: false };
+      const validator = new Validator(schema, '2020-12', options);
+      expect(validator.validate('invalid')).to.deep.equal({
+        valid: true,
+        errors: []
+      });
+      expect(
+        validate('invalid', schema, '2020-12', lookup, options).valid
+      ).to.equal(true);
+
+      for (const value of [
+        undefined,
+        true,
+        false,
+        {},
+        { formatAssertions: true }
+      ]) {
+        const other = new Validator(schema, '2020-12', value);
+        expect(other.validate('invalid').valid).to.equal(false);
+        expect(
+          validate('invalid', schema, '2020-12', lookup, value).valid
+        ).to.equal(false);
+      }
+      expect(validator.validate('invalid').valid).to.equal(true);
+    });
+
+    it('propagates through applicators and references without skipping other keywords', () => {
+      const id = 'https://example.com/address';
+      const validator = new Validator(
+        { properties: { addresses: { items: { allOf: [{ $ref: id }] } } } },
+        '2019-09',
+        { formatAssertions: false }
+      );
+      validator.addSchema(
+        { type: 'string', format: 'email', minLength: 2 },
+        id
+      );
+      expect(validator.validate({ addresses: ['invalid'] }).valid).to.equal(
+        true
+      );
+      expect(validator.validate({ addresses: ['x'] }).valid).to.equal(false);
+      expect(validator.validate({ addresses: [1] }).valid).to.equal(false);
+    });
+
+    it('allows collecting all errors while ignoring format', () => {
+      const schema: Schema = {
+        properties: { a: { format: 'email' }, b: false, c: false }
+      };
+      const data = { a: 'invalid', b: 1, c: 2 };
+      const first = new Validator(schema, '7', { formatAssertions: false });
+      const all = new Validator(schema, '7', {
+        shortCircuit: false,
+        formatAssertions: false
+      });
+      const locations = (validator: Validator) =>
+        validator
+          .validate(data)
+          .errors.filter(error => error.keyword === 'false')
+          .map(error => error.instanceLocation);
+      expect(locations(first)).to.deep.equal(['#/b']);
+      expect(locations(all)).to.deep.equal(['#/b', '#/c']);
+    });
+  });
+
   describe('draft selection', () => {
     it('ignores unevaluatedProperties in drafts 4 and 7 (#184)', () => {
       const schema: Schema = {
@@ -339,6 +407,16 @@ describe('Validator', () => {
       expect(() => assertion.validate('abc')).to.throw(
         'Unknown format "unknown-format"'
       );
+    });
+
+    it('honors an explicit format-assertion vocabulary when optional checks are off', () => {
+      const validator = new Validator({ $schema, format: 'ipv4' }, '2020-12', {
+        formatAssertions: false
+      });
+      expect(validator.validate('invalid').valid).to.equal(true);
+      validator.addSchema(meta({ [prefix + 'format-assertion']: true }));
+      expect(validator.validate('invalid').valid).to.equal(false);
+      expect(validator.validate('127.0.0.1').valid).to.equal(true);
     });
 
     it('rejects unknown required vocabularies only when used as a meta-schema', () => {

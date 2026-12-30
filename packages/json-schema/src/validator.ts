@@ -1,6 +1,11 @@
 import { dereference } from './dereference.js';
 import { dialects, hasDynamicRef, SchemaLookup } from './schema-lookup.js';
-import { Schema, SchemaDraft, ValidationResult } from './types.js';
+import {
+  Schema,
+  SchemaDraft,
+  ValidationOptions,
+  ValidationResult
+} from './types.js';
 import { validate } from './validate.js';
 
 export class Validator {
@@ -9,7 +14,7 @@ export class Validator {
   constructor(
     private readonly schema: Schema | boolean,
     private readonly draft?: SchemaDraft,
-    private readonly shortCircuit = true
+    private readonly options: boolean | ValidationOptions = true
   ) {
     this.lookup = dereference(schema);
     if (typeof schema === 'object' && schema.$schema) {
@@ -24,7 +29,7 @@ export class Validator {
       this.schema,
       this.draft,
       this.lookup,
-      this.shortCircuit,
+      this.options,
       null,
       '#',
       '#',

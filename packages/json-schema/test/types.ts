@@ -8,6 +8,7 @@ export interface SchemaTestSuite {
 
 export interface SchemaTest {
   description: string;
+  tags?: string[];
   schema: Schema | boolean;
   externalSchemas?: Record<string, Schema | boolean>;
   tests: SchemaTestCase[];

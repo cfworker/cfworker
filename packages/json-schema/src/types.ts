@@ -1,5 +1,12 @@
 export type SchemaDraft = '4' | '7' | '2019-09' | '2020-12';
 
+export interface ValidationOptions {
+  /** Stop at the first error where possible. Defaults to true. */
+  shortCircuit?: boolean;
+  /** Check known formats by default. A format-assertion vocabulary still applies. */
+  formatAssertions?: boolean;
+}
+
 export const enum OutputFormat {
   Flag = 1 << 0,
   Basic = 1 << 1,
