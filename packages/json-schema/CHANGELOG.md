@@ -1,5 +1,15 @@
 # @cfworker/json-schema
 
+## 4.2.1
+
+### Patch Changes
+
+- 6007e7b: Restrict the `date-time` format separator to `T`, `t`, or an ASCII space (RFC 3339 section 5.6), rejecting tabs, newlines, and other whitespace characters.
+- cbfc20a: Treat draft 4 and 7 `dependencies` keys as property names so a dependency named `id` no longer registers a spurious schema URI or prevents `$ref` resolution.
+- 3d71f40: Correct the output of four errors: the keyword location of a `dependentRequired` error was `#/dependantRequired`, the `maxProperties` error said "does not have at least", the `exclusiveMinimum` error left out "or equal to", and the draft 4 `minimum` and `maximum` errors had two spaces before the limit.
+- 7e4f12d: Do not throw a `URIError` for a property name with a lone surrogate, in an instance or in a schema. The lone surrogate is percent-encoded in the instance and schema locations as the three UTF-8 bytes of its code unit, so `\ud800` becomes `%ED%A0%80`.
+- 5ec2a29: Resolve a draft 2019-09 `$recursiveRef` inside `anyOf`, `allOf` or `oneOf` to the outermost `$recursiveAnchor`, and treat it like `$ref` when its target has no `$recursiveAnchor`. Validating a schema against the 2019-09 meta-schema now also checks the subschemas in `items`.
+
 ## 4.2.0
 
 ### Minor Changes
