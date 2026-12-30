@@ -1,4 +1,4 @@
-import { Schema, SchemaDraft } from '../src/types.js';
+import type { Schema, SchemaDraft } from '../src/types.js';
 
 export interface SchemaTestSuite {
   draft: SchemaDraft;
@@ -8,18 +8,14 @@ export interface SchemaTestSuite {
 
 export interface SchemaTest {
   description: string;
-  schema: any;
+  schema: Schema | boolean;
+  externalSchemas?: Record<string, Schema | boolean>;
   tests: SchemaTestCase[];
 }
 
 export interface SchemaTestCase {
   description: string;
-  data: any;
+  data: unknown;
   valid: boolean;
   debug?: true;
-}
-
-export interface Remote {
-  name: string;
-  schema: Schema;
 }

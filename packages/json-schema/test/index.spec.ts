@@ -1,93 +1,125 @@
 import { expect } from 'chai';
-import {
-  dereference,
-  Schema,
-  validate,
-  ValidationResult
-} from '../src/index.js';
-import { remotes, suites } from './json-schema-test-suite.js';
+import { dereference, Schema, validate } from '../src/index.js';
+import { appliesToDraft, drafts } from './drafts.js';
+import { suites } from './json-schema-test-suite.js';
 import { metaSchemas } from './meta-schema.js';
+import type { SchemaTest } from './types.js';
 import { unsupportedTests } from './unsupported.js';
 
-const remotesLookup = Object.create(null);
+const metaLookup: Record<string, Schema | boolean> = Object.create(null);
 for (const schema of metaSchemas) {
-  dereference(schema, remotesLookup);
+  dereference(schema, metaLookup);
 }
-for (const { name, schema } of remotes) {
-  dereference(schema, remotesLookup, new URL(name));
-}
-Object.freeze(remotesLookup);
+Object.freeze(metaLookup);
 
-function testKey(name: string, description1: string, description2: string) {
-  return JSON.stringify([name, description1, description2]);
+function loadSchemas({
+  schema,
+  externalSchemas
+}: Pick<SchemaTest, 'schema' | 'externalSchemas'>) {
+  // Two cases can supply different schemas at the same retrieval URI.
+  const lookup = { ...metaLookup };
+  for (const [uri, external] of Object.entries(externalSchemas ?? {})) {
+    dereference(external, lookup, new URL(uri));
+  }
+  return dereference(schema, lookup);
 }
+
+function testKey(...parts: string[]) {
+  return JSON.stringify(parts);
+}
+
+describe('JSON Schema test runner', () => {
+  it('selects compatible drafts, including ranges with gaps', () => {
+    const select = (compatibility?: string) =>
+      drafts.filter(draft => appliesToDraft(draft, compatibility));
+
+    expect(select()).to.deep.equal(['4', '7', '2019-09', '2020-12']);
+    expect(select('=2019')).to.deep.equal(['2019-09']);
+    expect(select('6,<=2019')).to.deep.equal(['7', '2019-09']);
+    expect(select('<=4,2020')).to.deep.equal(['4', '2020-12']);
+    expect(select('4,<=6,9999')).to.deep.equal(['4']);
+    expect(select('9999')).to.deep.equal([]);
+  });
+
+  it('isolates external schemas that share a retrieval URI', () => {
+    const uri = 'https://example.org/shared';
+    const schema = { $ref: uri };
+    const first = loadSchemas({
+      schema,
+      externalSchemas: { [uri]: { type: 'string' } }
+    });
+    const second = loadSchemas({
+      schema,
+      externalSchemas: { [uri]: { type: 'number' } }
+    });
+    expect(validate(1, schema, '2020-12', first).valid).to.equal(false);
+    expect(validate(1, schema, '2020-12', second).valid).to.equal(true);
+  });
+});
 
 describe('json-schema', () => {
-  const failures: Record<string, Record<string, Record<string, true>>> = {};
-  const unsupportedTestKeys = new Set<string>();
-  const matchedUnsupportedTestKeys = new Set<string>();
-  for (const [name, descriptions1] of Object.entries(unsupportedTests)) {
-    for (const [description1, descriptions2] of Object.entries(descriptions1)) {
-      for (const description2 of Object.keys(descriptions2)) {
-        unsupportedTestKeys.add(testKey(name, description1, description2));
+  const stale = new Set<string>();
+  for (const [name, cases] of Object.entries(unsupportedTests)) {
+    for (const [description, expected] of Object.entries(cases)) {
+      if (typeof expected === 'string') {
+        stale.add(testKey(name, description));
+      } else {
+        for (const example of Object.keys(expected)) {
+          stale.add(testKey(name, description, example));
+        }
       }
     }
   }
 
-  suites.forEach(({ draft, name, tests }) => {
-    if (name.endsWith('/unknownKeyword')) {
-      return;
-    }
+  for (const { draft, name, tests } of suites) {
     describe(name, () => {
-      tests.forEach(({ schema, description: description1, tests }) => {
-        const schemaLookup = dereference(schema);
-        describe(description1, () => {
-          tests.forEach(({ data, valid, description: description2, debug }) => {
-            const unsupported =
-              unsupportedTests[name]?.[description1]?.[description2] === true;
-            if (unsupported) {
-              matchedUnsupportedTestKeys.add(
-                testKey(name, description1, description2)
-              );
-            }
-            (debug ? it.only : it)(description2, () => {
+      for (const test of tests) {
+        describe(test.description, () => {
+          const unsupported = unsupportedTests[name]?.[test.description];
+          if (typeof unsupported === 'string') {
+            stale.delete(testKey(name, test.description));
+            it(`fails to load the schema (${test.tests.length} examples blocked)`, () => {
+              expect(() => loadSchemas(test))
+                .to.throw(Error)
+                .with.property('message', unsupported);
+            });
+            return;
+          }
+
+          let lookup: ReturnType<typeof dereference>;
+          before(() => {
+            lookup = loadSchemas(test);
+          });
+          for (const { data, valid, description, debug } of test.tests) {
+            const expected = unsupported?.[description];
+            if (expected)
+              stale.delete(testKey(name, test.description, description));
+
+            (debug ? it.only : it)(description, () => {
               if (debug) {
                 debugger;
               }
-              const lookup = {
-                ...remotesLookup,
-                ...schemaLookup
-              };
-              let result: ValidationResult | undefined = undefined;
-              try {
-                result = validate(data, schema, draft, lookup);
-              } catch (err) {}
-              if (!unsupported && result?.valid !== valid) {
-                failures[name] = failures[name] ?? {};
-                failures[name][description1] =
-                  failures[name][description1] ?? {};
-                failures[name][description1][description2] = true;
-              }
-              if (unsupported) {
+              const run = () =>
+                validate(data, test.schema, draft, lookup).valid;
+              if (expected instanceof RegExp) {
+                expect(run).to.throw(Error, expected);
+              } else if (expected === true) {
                 expect(
-                  result?.valid,
-                  `${description2} is now supported and should be removed from unsupported.ts`
-                ).not.to.equal(valid);
+                  run(),
+                  `${description} is now supported and should be removed from unsupported.ts`
+                ).to.equal(!valid);
               } else {
-                expect(result?.valid).to.equal(valid, description2);
+                expect(run()).to.equal(valid, description);
               }
             });
-          });
+          }
         });
-      });
+      }
     });
-  });
+  }
 
   it('does not contain stale unsupported test entries', () => {
-    const stale = [...unsupportedTestKeys]
-      .filter(key => !matchedUnsupportedTestKeys.has(key))
-      .map(key => (JSON.parse(key) as string[]).join(' > '));
-    expect(stale).to.deep.equal([]);
+    expect([...stale]).to.deep.equal([]);
   });
 
   it('normalizes URI fragments in $ref values', () => {
@@ -119,6 +151,4 @@ describe('json-schema', () => {
     expect(result.valid).to.be.true;
     expect(validate({ ...input, encoded: 1 }, schema).valid).to.be.false;
   });
-
-  // after(() => console.log(JSON.stringify(failures, null, 2)));
 });
