@@ -38,6 +38,110 @@ describe('Validator', () => {
     expect(validator.validate('hello world').valid).to.equal(false);
   });
 
+  describe('cross-draft references', () => {
+    const id = 'https://example.com/target';
+
+    it('uses the target draft for pointers and the caller draft for siblings', () => {
+      const validator = new Validator(
+        { $ref: id + '#/definitions/value', maximum: 5 },
+        '2020-12'
+      );
+      validator.addSchema({
+        $id: id,
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        definitions: {
+          value: { $ref: '#/definitions/number', minimum: 10 },
+          number: { type: 'number' }
+        }
+      });
+
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(validator.validate(6).valid).to.equal(false);
+      expect(validator.validate('a').valid).to.equal(false);
+    });
+
+    it('inherits the resource draft through nested subschemas', () => {
+      const validator = new Validator({ $ref: id }, '2020-12');
+      validator.addSchema(
+        {
+          $schema: 'http://json-schema.org/draft-04/schema#',
+          properties: { value: { minimum: 3, exclusiveMinimum: true } }
+        },
+        id
+      );
+
+      expect(validator.validate({ value: 3 }).valid).to.equal(false);
+      expect(validator.validate({ value: 4 }).valid).to.equal(true);
+    });
+
+    it('applies $dynamicRef in a 2020-12 resource reached from draft 7', () => {
+      const validator = new Validator({ $ref: id, type: 'string' }, '7');
+      validator.addSchema({
+        $id: id,
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        $dynamicRef: '#value',
+        $defs: { value: { $dynamicAnchor: 'value', type: 'number' } }
+      });
+
+      expect(validator.validate('a').valid).to.equal(false);
+      expect(validator.validate(1).valid).to.equal(true);
+    });
+
+    it('ignores newer keywords only in the resource declaring draft 7', () => {
+      const validator = new Validator({ $ref: id }, '2020-12');
+      validator.addSchema({
+        $id: id,
+        $schema: 'https://json-schema.org/draft-07/schema',
+        $dynamicRef: '#missing',
+        dependentSchemas: { a: { required: ['b'] } },
+        unevaluatedProperties: false,
+        properties: { a: { $ref: 'modern' } }
+      });
+      validator.addSchema({
+        $id: 'https://example.com/modern',
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        prefixItems: [false]
+      });
+
+      expect(validator.validate({ a: [] }).valid).to.equal(true);
+      expect(validator.validate({ a: [1] }).valid).to.equal(false);
+    });
+
+    it('keeps the caller draft when the target omits $schema', () => {
+      const target = {
+        $id: id,
+        $ref: '#/definitions/any',
+        definitions: { any: {} },
+        type: 'string'
+      } satisfies Schema;
+      const old = new Validator({ $ref: id }, '7');
+      const modern = new Validator({ $ref: id }, '2020-12');
+      old.addSchema(target);
+      modern.addSchema(target);
+
+      expect(old.validate(1).valid).to.equal(true);
+      expect(modern.validate(1).valid).to.equal(false);
+    });
+
+    it('respects an embedded resource draft via either of its URIs', () => {
+      const schema = {
+        $id: 'https://example.com/parent',
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        $defs: {
+          child: {
+            $id: id,
+            $schema: 'https://json-schema.org/draft/2019-09/schema',
+            prefixItems: [false],
+            items: { type: 'number' }
+          }
+        },
+        allOf: [{ $ref: id }, { $ref: '#/$defs/child' }]
+      } satisfies Schema;
+      expect(validate([1], schema, '2020-12').valid).to.equal(true);
+      expect(validate(['a'], schema, '2020-12').valid).to.equal(false);
+    });
+  });
+
   describe('$vocabulary', () => {
     const $schema = 'https://example.com/dialect';
     const prefix = 'https://json-schema.org/draft/2020-12/vocab/';

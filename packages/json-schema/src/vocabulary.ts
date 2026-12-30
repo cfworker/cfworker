@@ -1,4 +1,4 @@
-import { dialects, SchemaLookup } from './schema-lookup.js';
+import { Dialect, dialects, SchemaLookup } from './schema-lookup.js';
 import { Schema, SchemaDraft } from './types.js';
 
 const draft2019 = 'https://json-schema.org/draft/2019-09/vocab/';
@@ -36,21 +36,50 @@ const supported: Record<string, number> = {
   [draft2020 + 'content']: 0
 };
 
-const defaults =
+// Preserve the validator's permissive keyword set when a schema does
+// not declare a dialect. Standard dialects still enforce known formats.
+const defaultVocabularies =
   Vocabulary.Legacy |
   Vocabulary.Applicator |
   Vocabulary.Validation |
   Vocabulary.Unevaluated |
   Vocabulary.Format;
-const cache = new WeakMap<Record<string, boolean>, number>();
 
-export function activeVocabularies(
+const defaults: Dialect = { vocabularies: defaultVocabularies };
+const legacyVocabularies =
+  defaultVocabularies & ~(Vocabulary.Applicator2020 | Vocabulary.Unevaluated);
+const draft4: Dialect = { draft: '4', vocabularies: legacyVocabularies };
+const draft7: Dialect = { draft: '7', vocabularies: legacyVocabularies };
+export const standardDialects: ReadonlyMap<string, Dialect> = new Map([
+  ['http://json-schema.org/draft-04/schema', draft4],
+  ['https://json-schema.org/draft-04/schema', draft4],
+  ['http://json-schema.org/draft-07/schema', draft7],
+  ['https://json-schema.org/draft-07/schema', draft7],
+  [
+    'https://json-schema.org/draft/2019-09/schema',
+    {
+      draft: '2019-09',
+      vocabularies: defaultVocabularies & ~Vocabulary.Applicator2020
+    }
+  ],
+  [
+    'https://json-schema.org/draft/2020-12/schema',
+    {
+      draft: '2020-12',
+      vocabularies: defaultVocabularies & ~Vocabulary.Applicator2019
+    }
+  ]
+]);
+const cache = new WeakMap<Record<string, boolean>, Dialect>();
+
+export function resolveDialect(
   schema: Schema,
   draft: SchemaDraft,
   lookup: SchemaLookup
-): number {
+): Dialect {
   const dialect = lookup[dialects]?.get(schema);
-  if (!dialect || draft === '4' || draft === '7') return defaults;
+  if (typeof dialect !== 'string') return dialect ?? defaults;
+  if (draft === '4' || draft === '7') return defaults;
   const meta = lookup[dialect];
   if (typeof meta !== 'object' || !meta.$vocabulary) return defaults;
 
@@ -76,6 +105,10 @@ export function activeVocabularies(
   ) {
     throw new Error(`The core vocabulary must be required in "${dialect}".`);
   }
-  cache.set(declaration, active);
-  return active;
+  const custom: Dialect = {
+    draft: declaration[draft2020 + 'core'] ? '2020-12' : '2019-09',
+    vocabularies: active
+  };
+  cache.set(declaration, custom);
+  return custom;
 }

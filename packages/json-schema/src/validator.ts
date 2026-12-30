@@ -25,7 +25,7 @@ export class Validator {
       '#',
       '#',
       undefined,
-      this.draft === '2020-12' && this.lookup[hasDynamicRef] ? [] : null
+      this.lookup[hasDynamicRef] ? [] : null
     );
   }
 

@@ -48,6 +48,8 @@ const validator = new Validator({
 validator.addSchema({ $id: 'https://foo.bar/beep', type: 'boolean' });
 ```
 
+A schema resource can select a supported draft with `$schema`. This applies to the root schema, schemas registered with `addSchema`, and embedded resources with their own `$id`. A `$ref` into a resource uses that resource's draft, even when it points directly to a subschema. Keywords beside the `$ref` follow the caller's draft.
+
 ## Custom meta-schemas
 
 For drafts 2019-09 and 2020-12, register a custom meta-schema with `addSchema` and reference its URI in `$schema`. Its [`$vocabulary`](https://json-schema.org/draft/2020-12/json-schema-core#section-8.1.2) declaration controls which groups of keywords the validator applies.

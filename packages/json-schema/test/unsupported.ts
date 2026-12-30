@@ -93,19 +93,6 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
       'an invalid base64 string that is valid JSON': true
     }
   },
-  'draft2019-09/optional/cross-draft': {
-    'refs to historic drafts are processed as historic drafts (7)': {
-      'missing bar is valid': true
-    }
-  },
-  'draft2020-12/optional/cross-draft': {
-    'refs to historic drafts are processed as historic drafts (7)': {
-      'missing bar is valid': true
-    },
-    'refs to historic drafts are processed as historic drafts (2019)': {
-      'first item not a string is valid': true
-    }
-  },
   'draft4/optional/zero-terminated-floats': {
     'some languages do not distinguish between different types of numeric value':
       { 'a float is not an integer even without fractional part': true }

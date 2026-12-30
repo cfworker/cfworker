@@ -10,7 +10,7 @@ import {
   ValidationResult
 } from './types.js';
 import { ucs2length } from './ucs2-length.js';
-import { activeVocabularies, Vocabulary } from './vocabulary.js';
+import { resolveDialect, Vocabulary } from './vocabulary.js';
 
 export type Evaluated = Record<string | number, boolean>;
 
@@ -66,7 +66,7 @@ export function validate(
   instanceLocation = '#',
   schemaLocation = '#',
   evaluated: Evaluated = Object.create(null),
-  dynamicScope: string[] | null = draft === '2020-12' ? [] : null
+  dynamicScope: string[] | null = []
 ): ValidationResult {
   if (schema === true) {
     return { valid: true, errors: [] };
@@ -110,14 +110,21 @@ export function validate(
       );
   }
 
-  const active = activeVocabularies(schema, draft, lookup);
-  const {
-    $ref,
-    $recursiveRef,
-    $recursiveAnchor,
-    __absolute_ref__,
-    __absolute_recursive_ref__
-  } = schema;
+  // A reference can enter a resource at any JSON Pointer. Only change the
+  // draft in this call so siblings of the reference keep the caller's draft.
+  const { draft: declaredDraft, vocabularies: active } = resolveDialect(
+    schema,
+    draft,
+    lookup
+  );
+  draft = declaredDraft ?? draft;
+  const pre2019 = declaredDraft === '4' || declaredDraft === '7';
+  const dynamic = dynamicScope !== null && draft === '2020-12';
+  const { $ref, __absolute_ref__, __absolute_recursive_ref__ } = schema;
+  const recursive =
+    declaredDraft && declaredDraft !== '2019-09' ? undefined : schema;
+  const $recursiveRef = recursive?.$recursiveRef;
+  const $recursiveAnchor = recursive?.$recursiveAnchor;
 
   // Skip keyword reads for disabled vocabularies and defer type-specific
   // keywords until we know they apply to this instance.
@@ -128,11 +135,9 @@ export function validate(
   const $anyOf = applicator?.anyOf;
   const $allOf = applicator?.allOf;
   const $oneOf = applicator?.oneOf;
-  const $if = applicator?.if;
-  const $then = applicator?.then;
-  const $else = applicator?.else;
+  const $if = declaredDraft === '4' ? undefined : applicator?.if;
   const $type = validation?.type;
-  const $const = validation?.const;
+  const $const = declaredDraft === '4' ? undefined : validation?.const;
   const $enum = validation?.enum;
 
   const $format = active & Vocabulary.Format ? schema.format : undefined;
@@ -148,7 +153,7 @@ export function validate(
 
   // Track the schema resources on this validation path, outermost first.
   let enteredResource = false;
-  if (dynamicScope !== null && schema.__absolute_uri__ !== undefined) {
+  if (dynamic && schema.__absolute_uri__ !== undefined) {
     const uri = schema.__absolute_uri__;
     const hash = uri.indexOf('#');
     const resource = hash === -1 ? uri : uri.slice(0, hash);
@@ -200,7 +205,7 @@ export function validate(
 
   const subEvaluateds: Evaluated[] = [];
 
-  if (dynamicScope !== null && schema.$dynamicRef !== undefined) {
+  if (dynamic && schema.$dynamicRef !== undefined) {
     const { $dynamicRef, __absolute_dynamic_ref__ } = schema;
     const uri = __absolute_dynamic_ref__ || $dynamicRef;
     let refSchema = lookup[uri];
@@ -528,6 +533,8 @@ export function validate(
   }
 
   if ($if !== undefined) {
+    const $then = applicator?.then;
+    const $else = applicator?.else;
     const keywordLocation = `${schemaLocation}/if`;
     const ifEvaluated: Evaluated = Object.create(null);
     const conditionResult = validate(
@@ -606,9 +613,14 @@ export function validate(
     const $required = validation?.required;
     const $minProperties = validation?.minProperties;
     const $maxProperties = validation?.maxProperties;
-    const $dependentRequired = validation?.dependentRequired;
-    const $propertyNames = applicator?.propertyNames;
-    const $dependentSchemas = applicator?.dependentSchemas;
+    const $dependentRequired = pre2019
+      ? undefined
+      : validation?.dependentRequired;
+    const $propertyNames =
+      declaredDraft === '4' ? undefined : applicator?.propertyNames;
+    const $dependentSchemas = pre2019
+      ? undefined
+      : applicator?.dependentSchemas;
     const $dependencies =
       active & Vocabulary.Legacy ? schema.dependencies : undefined;
     const $properties = applicator?.properties;
@@ -937,14 +949,14 @@ export function validate(
     const $maxItems = validation?.maxItems;
     const $minItems = validation?.minItems;
     const $uniqueItems = validation?.uniqueItems;
-    const $minContains = validation?.minContains;
-    const $maxContains = validation?.maxContains;
+    const $minContains = pre2019 ? undefined : validation?.minContains;
+    const $maxContains = pre2019 ? undefined : validation?.maxContains;
     const $prefixItems =
       active & Vocabulary.Applicator2020 ? schema.prefixItems : undefined;
     const $items = applicator?.items;
     const $additionalItems =
       active & Vocabulary.Applicator2019 ? schema.additionalItems : undefined;
-    const $contains = applicator?.contains;
+    const $contains = declaredDraft === '4' ? undefined : applicator?.contains;
     const $unevaluatedItems = unevaluated?.unevaluatedItems;
 
     if ($maxItems !== undefined && instance.length > $maxItems) {

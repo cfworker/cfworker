@@ -1,11 +1,13 @@
 import { encodePointer } from './pointer.js';
 import {
+  Dialect,
   dialects,
   hasDynamicRef,
   retrievalAliases,
   SchemaLookup
 } from './schema-lookup.js';
 import { Schema } from './types.js';
+import { standardDialects } from './vocabulary.js';
 
 const uriFragmentCharacter = /^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$/;
 const uriPercentEncoding = /^%[0-9A-Fa-f]{2}$/;
@@ -61,19 +63,15 @@ function resolveURI(reference: string, baseURI: URL): URL {
   return url;
 }
 
-function isStandardDialect(uri: string): boolean {
-  return (
-    uri === 'https://json-schema.org/draft/2019-09/schema' ||
-    uri === 'https://json-schema.org/draft/2020-12/schema'
+function indexDialect(uri: string, baseURI: URL): Dialect | string {
+  // Resolve built-in dialects once per resource, including the trailing
+  // empty fragment on the draft 4 and 7 meta-schema URIs.
+  const standard = standardDialects.get(
+    uri.endsWith('#') ? uri.slice(0, -1) : uri
   );
-}
-
-function customDialect(uri: string, baseURI: URL): string | undefined {
-  // Skip URL parsing for the common case. Relative and normalized URIs
-  // can also identify a standard meta-schema.
-  if (isStandardDialect(uri)) return undefined;
+  if (standard) return standard;
   const resolved = resolveURI(uri, baseURI).href.replace(/#$/, '');
-  return isStandardDialect(resolved) ? undefined : resolved;
+  return standardDialects.get(resolved) ?? resolved;
 }
 
 export const schemaKeyword: Record<string, boolean> = {
@@ -226,7 +224,7 @@ function indexSchema(
   basePointer: string,
   registerIdentifiers: boolean,
   keys?: string[],
-  dialect?: string
+  dialect?: Dialect | string
 ): string | undefined {
   let canonicalURI: string | undefined;
   if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
@@ -281,9 +279,9 @@ function indexSchema(
   }
 
   // Each resource inherits its enclosing dialect unless it declares its
-  // own. Store the URI since the meta-schema may be added later.
+  // own. Keep custom URIs since the meta-schema may be added later.
   if (basePointer === '' && schema.$schema) {
-    dialect = customDialect(schema.$schema, baseURI);
+    dialect = indexDialect(schema.$schema, baseURI);
   }
   if (dialect) {
     (lookup[dialects] ??= new WeakMap()).set(schema, dialect);
