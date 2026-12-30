@@ -10,6 +10,7 @@ import {
   ValidationResult
 } from './types.js';
 import { ucs2length } from './ucs2-length.js';
+import { activeVocabularies, Vocabulary } from './vocabulary.js';
 
 export type Evaluated = Record<string | number, boolean>;
 
@@ -109,59 +110,39 @@ export function validate(
       );
   }
 
+  const active = activeVocabularies(schema, draft, lookup);
   const {
     $ref,
     $recursiveRef,
     $recursiveAnchor,
-    type: $type,
-    const: $const,
-    enum: $enum,
-    required: $required,
-    not: $not,
-    anyOf: $anyOf,
-    allOf: $allOf,
-    oneOf: $oneOf,
-    if: $if,
-    then: $then,
-    else: $else,
-
-    format: $format,
-
-    properties: $properties,
-    patternProperties: $patternProperties,
-    additionalProperties: $additionalProperties,
-    unevaluatedProperties: $unevaluatedProperties,
-    minProperties: $minProperties,
-    maxProperties: $maxProperties,
-    propertyNames: $propertyNames,
-    dependentRequired: $dependentRequired,
-    dependentSchemas: $dependentSchemas,
-    dependencies: $dependencies,
-
-    prefixItems: $prefixItems,
-    items: $items,
-    additionalItems: $additionalItems,
-    unevaluatedItems: $unevaluatedItems,
-    contains: $contains,
-    minContains: $minContains,
-    maxContains: $maxContains,
-    minItems: $minItems,
-    maxItems: $maxItems,
-    uniqueItems: $uniqueItems,
-
-    minimum: $minimum,
-    maximum: $maximum,
-    exclusiveMinimum: $exclusiveMinimum,
-    exclusiveMaximum: $exclusiveMaximum,
-    multipleOf: $multipleOf,
-
-    minLength: $minLength,
-    maxLength: $maxLength,
-    pattern: $pattern,
-
     __absolute_ref__,
     __absolute_recursive_ref__
   } = schema;
+
+  // Skip keyword reads for disabled vocabularies and defer type-specific
+  // keywords until we know they apply to this instance.
+  const applicator = active & Vocabulary.Applicator ? schema : undefined;
+  const validation = active & Vocabulary.Validation ? schema : undefined;
+  const unevaluated = active & Vocabulary.Unevaluated ? schema : undefined;
+  const $not = applicator?.not;
+  const $anyOf = applicator?.anyOf;
+  const $allOf = applicator?.allOf;
+  const $oneOf = applicator?.oneOf;
+  const $if = applicator?.if;
+  const $then = applicator?.then;
+  const $else = applicator?.else;
+  const $type = validation?.type;
+  const $const = validation?.const;
+  const $enum = validation?.enum;
+
+  const $format = active & Vocabulary.Format ? schema.format : undefined;
+  if (
+    $format !== undefined &&
+    active & Vocabulary.FormatAssertion &&
+    !Object.hasOwn(format, $format)
+  ) {
+    throw new Error(`Unknown format "${$format}".`);
+  }
 
   const errors: OutputUnit[] = [];
 
@@ -622,6 +603,19 @@ export function validate(
   }
 
   if (instanceType === 'object') {
+    const $required = validation?.required;
+    const $minProperties = validation?.minProperties;
+    const $maxProperties = validation?.maxProperties;
+    const $dependentRequired = validation?.dependentRequired;
+    const $propertyNames = applicator?.propertyNames;
+    const $dependentSchemas = applicator?.dependentSchemas;
+    const $dependencies =
+      active & Vocabulary.Legacy ? schema.dependencies : undefined;
+    const $properties = applicator?.properties;
+    const $patternProperties = applicator?.patternProperties;
+    const $additionalProperties = applicator?.additionalProperties;
+    const $unevaluatedProperties = unevaluated?.unevaluatedProperties;
+
     if ($required !== undefined) {
       for (const key of $required) {
         if (!hasOwnProperty(instance, key)) {
@@ -940,6 +934,19 @@ export function validate(
       }
     }
   } else if (instanceType === 'array') {
+    const $maxItems = validation?.maxItems;
+    const $minItems = validation?.minItems;
+    const $uniqueItems = validation?.uniqueItems;
+    const $minContains = validation?.minContains;
+    const $maxContains = validation?.maxContains;
+    const $prefixItems =
+      active & Vocabulary.Applicator2020 ? schema.prefixItems : undefined;
+    const $items = applicator?.items;
+    const $additionalItems =
+      active & Vocabulary.Applicator2019 ? schema.additionalItems : undefined;
+    const $contains = applicator?.contains;
+    const $unevaluatedItems = unevaluated?.unevaluatedItems;
+
     if ($maxItems !== undefined && instance.length > $maxItems) {
       errors.push({
         instanceLocation,
@@ -1215,7 +1222,15 @@ export function validate(
         }
       }
     }
-  } else if (instanceType === 'number') {
+  } else if (instanceType === 'number' && validation) {
+    const {
+      minimum: $minimum,
+      maximum: $maximum,
+      exclusiveMinimum: $exclusiveMinimum,
+      exclusiveMaximum: $exclusiveMaximum,
+      multipleOf: $multipleOf
+    } = validation;
+
     if (draft === '4') {
       if (
         $minimum !== undefined &&
@@ -1290,6 +1305,9 @@ export function validate(
       }
     }
   } else if (instanceType === 'string') {
+    const $minLength = validation?.minLength;
+    const $maxLength = validation?.maxLength;
+    const $pattern = validation?.pattern;
     const length =
       $minLength === undefined && $maxLength === undefined
         ? 0

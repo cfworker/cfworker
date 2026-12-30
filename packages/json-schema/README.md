@@ -8,7 +8,7 @@
 
 A JSON schema validator that will run on Cloudflare workers. Supports drafts 4, 7, 2019-09, and 2020-12.
 
-We run the [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite) against all four supported drafts. The validator enforces known formats, so the runner excludes examples that expect `format` to act only as an annotation. It reports those exclusions and examples blocked by schema loading errors separately for each draft.
+We run the [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite) against all four supported drafts. The validator enforces known formats by default, so the runner excludes examples that expect `format` to act only as an annotation. It reports those exclusions and examples blocked by schema loading errors separately for each draft.
 
 [test/unsupported.ts](./test/unsupported.ts) tracks known validation differences and expected errors. The suite fails when a listed example starts passing, an expected error changes or an entry no longer matches an upstream test.
 
@@ -47,6 +47,31 @@ const validator = new Validator({
 
 validator.addSchema({ $id: 'https://foo.bar/beep', type: 'boolean' });
 ```
+
+## Custom meta-schemas
+
+For drafts 2019-09 and 2020-12, register a custom meta-schema with `addSchema` and reference its URI in `$schema`. Its [`$vocabulary`](https://json-schema.org/draft/2020-12/json-schema-core#section-8.1.2) declaration controls which groups of keywords the validator applies.
+
+```js
+const $schema = 'https://example.com/custom';
+const validator = new Validator({
+  $schema,
+  properties: { private: false, count: { minimum: 1 } }
+}, '2020-12');
+
+validator.addSchema({
+  $id: $schema,
+  $vocabulary: {
+    'https://json-schema.org/draft/2020-12/vocab/core': true,
+    'https://json-schema.org/draft/2020-12/vocab/applicator': true
+  }
+});
+
+validator.validate({ private: true }).valid; // false, properties applies
+validator.validate({ count: 0 }).valid; // true, the validation vocabulary is absent
+```
+
+The validator uses its defaults when the meta-schema is unavailable or omits `$vocabulary`. A declaration must require the core vocabulary. Unknown required vocabularies cause validation to throw. A value of `false` allows implementations to ignore an unknown vocabulary and leaves recognized vocabularies active.
 
 ## Include all errors
 
