@@ -31,10 +31,14 @@ const validator = new Validator({ type: 'number' });
 const result = validator.validate(7);
 ```
 
-## Specify meta schema draft
+## Select a schema draft
+
+Pass a draft to `new Validator(schema, draft)` or `validate(instance, schema, draft)` to select which keywords apply. A supported draft declared with `$schema` takes precedence over the draft argument. If you omit both, the validator keeps its existing permissive keyword set.
 
 ```js
-const validator = new Validator({ type: 'number' }, '4'); // draft-4
+const schema = { type: 'object', unevaluatedProperties: false };
+new Validator(schema, '4').validate({ extra: true }).valid; // true
+new Validator(schema, '2019-09').validate({ extra: true }).valid; // false
 ```
 
 ## Add schemas
@@ -48,7 +52,7 @@ const validator = new Validator({
 validator.addSchema({ $id: 'https://foo.bar/beep', type: 'boolean' });
 ```
 
-A schema resource can select a supported draft with `$schema`. This applies to the root schema, schemas registered with `addSchema`, and embedded resources with their own `$id`. A `$ref` into a resource uses that resource's draft, even when it points directly to a subschema. Keywords beside the `$ref` follow the caller's draft.
+Schemas registered with `addSchema` and embedded resources with their own `$id` can select a different draft with `$schema`. A `$ref` uses the target resource's draft, even when it points directly to a subschema. Targets without a draft declaration inherit the caller's draft. Keywords beside the `$ref` follow the caller's draft.
 
 ## Custom meta-schemas
 
@@ -73,7 +77,7 @@ validator.validate({ private: true }).valid; // false, properties applies
 validator.validate({ count: 0 }).valid; // true, the validation vocabulary is absent
 ```
 
-The validator uses its defaults when the meta-schema is unavailable or omits `$vocabulary`. A declaration must require the core vocabulary. Unknown required vocabularies cause validation to throw. A value of `false` allows implementations to ignore an unknown vocabulary and leaves recognized vocabularies active.
+If the meta-schema is unavailable or omits `$vocabulary`, the validator falls back to the selected draft or its defaults. A declaration must require the core vocabulary. Unknown required vocabularies cause validation to throw. A value of `false` allows implementations to ignore an unknown vocabulary and leaves recognized vocabularies active.
 
 ## Include all errors
 

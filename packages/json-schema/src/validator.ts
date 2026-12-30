@@ -1,5 +1,5 @@
 import { dereference } from './dereference.js';
-import { hasDynamicRef, SchemaLookup } from './schema-lookup.js';
+import { dialects, hasDynamicRef, SchemaLookup } from './schema-lookup.js';
 import { Schema, SchemaDraft, ValidationResult } from './types.js';
 import { validate } from './validate.js';
 
@@ -8,10 +8,14 @@ export class Validator {
 
   constructor(
     private readonly schema: Schema | boolean,
-    private readonly draft: SchemaDraft = '2019-09',
+    private readonly draft?: SchemaDraft,
     private readonly shortCircuit = true
   ) {
     this.lookup = dereference(schema);
+    if (typeof schema === 'object' && schema.$schema) {
+      const dialect = this.lookup[dialects]?.get(schema);
+      if (typeof dialect === 'object') this.draft = dialect.draft;
+    }
   }
 
   public validate(instance: any): ValidationResult {

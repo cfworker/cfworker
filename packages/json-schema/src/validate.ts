@@ -59,7 +59,7 @@ function isMultipleOf(instance: number, divisor: number): boolean {
 export function validate(
   instance: any,
   schema: Schema | boolean,
-  draft: SchemaDraft = '2019-09',
+  draft?: SchemaDraft,
   lookup: Record<string, Schema | boolean> = dereference(schema),
   shortCircuit = true,
   recursiveAnchor: Schema | null = null,
@@ -112,17 +112,13 @@ export function validate(
 
   // A reference can enter a resource at any JSON Pointer. Only change the
   // draft in this call so siblings of the reference keep the caller's draft.
-  const { draft: declaredDraft, vocabularies: active } = resolveDialect(
-    schema,
-    draft,
-    lookup
-  );
-  draft = declaredDraft ?? draft;
-  const pre2019 = declaredDraft === '4' || declaredDraft === '7';
+  const dialect = resolveDialect(schema, draft, lookup);
+  draft = dialect.draft;
+  const active = dialect.vocabularies;
+  const pre2019 = draft === '4' || draft === '7';
   const dynamic = dynamicScope !== null && draft === '2020-12';
   const { $ref, __absolute_ref__, __absolute_recursive_ref__ } = schema;
-  const recursive =
-    declaredDraft && declaredDraft !== '2019-09' ? undefined : schema;
+  const recursive = draft && draft !== '2019-09' ? undefined : schema;
   const $recursiveRef = recursive?.$recursiveRef;
   const $recursiveAnchor = recursive?.$recursiveAnchor;
 
@@ -135,9 +131,9 @@ export function validate(
   const $anyOf = applicator?.anyOf;
   const $allOf = applicator?.allOf;
   const $oneOf = applicator?.oneOf;
-  const $if = declaredDraft === '4' ? undefined : applicator?.if;
+  const $if = draft === '4' ? undefined : applicator?.if;
   const $type = validation?.type;
-  const $const = declaredDraft === '4' ? undefined : validation?.const;
+  const $const = draft === '4' ? undefined : validation?.const;
   const $enum = validation?.enum;
 
   const $format = active & Vocabulary.Format ? schema.format : undefined;
@@ -309,7 +305,7 @@ export function validate(
         ...result.errors
       );
     }
-    if (draft === '4' || draft === '7') {
+    if (pre2019) {
       return { valid: errors.length === 0, errors };
     }
   }
@@ -617,7 +613,7 @@ export function validate(
       ? undefined
       : validation?.dependentRequired;
     const $propertyNames =
-      declaredDraft === '4' ? undefined : applicator?.propertyNames;
+      draft === '4' ? undefined : applicator?.propertyNames;
     const $dependentSchemas = pre2019
       ? undefined
       : applicator?.dependentSchemas;
@@ -956,7 +952,7 @@ export function validate(
     const $items = applicator?.items;
     const $additionalItems =
       active & Vocabulary.Applicator2019 ? schema.additionalItems : undefined;
-    const $contains = declaredDraft === '4' ? undefined : applicator?.contains;
+    const $contains = draft === '4' ? undefined : applicator?.contains;
     const $unevaluatedItems = unevaluated?.unevaluatedItems;
 
     if ($maxItems !== undefined && instance.length > $maxItems) {

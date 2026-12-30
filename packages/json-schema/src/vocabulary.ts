@@ -36,8 +36,8 @@ const supported: Record<string, number> = {
   [draft2020 + 'content']: 0
 };
 
-// Preserve the validator's permissive keyword set when a schema does
-// not declare a dialect. Standard dialects still enforce known formats.
+// Preserve the permissive keyword set when neither the schema nor the
+// caller selects a draft. Standard dialects still enforce known formats.
 const defaultVocabularies =
   Vocabulary.Legacy |
   Vocabulary.Applicator |
@@ -48,40 +48,39 @@ const defaultVocabularies =
 const defaults: Dialect = { vocabularies: defaultVocabularies };
 const legacyVocabularies =
   defaultVocabularies & ~(Vocabulary.Applicator2020 | Vocabulary.Unevaluated);
-const draft4: Dialect = { draft: '4', vocabularies: legacyVocabularies };
-const draft7: Dialect = { draft: '7', vocabularies: legacyVocabularies };
+const byDraft: Record<SchemaDraft, Dialect> = {
+  '4': { draft: '4', vocabularies: legacyVocabularies },
+  '7': { draft: '7', vocabularies: legacyVocabularies },
+  '2019-09': {
+    draft: '2019-09',
+    vocabularies: defaultVocabularies & ~Vocabulary.Applicator2020
+  },
+  '2020-12': {
+    draft: '2020-12',
+    vocabularies: defaultVocabularies & ~Vocabulary.Applicator2019
+  }
+};
 export const standardDialects: ReadonlyMap<string, Dialect> = new Map([
-  ['http://json-schema.org/draft-04/schema', draft4],
-  ['https://json-schema.org/draft-04/schema', draft4],
-  ['http://json-schema.org/draft-07/schema', draft7],
-  ['https://json-schema.org/draft-07/schema', draft7],
-  [
-    'https://json-schema.org/draft/2019-09/schema',
-    {
-      draft: '2019-09',
-      vocabularies: defaultVocabularies & ~Vocabulary.Applicator2020
-    }
-  ],
-  [
-    'https://json-schema.org/draft/2020-12/schema',
-    {
-      draft: '2020-12',
-      vocabularies: defaultVocabularies & ~Vocabulary.Applicator2019
-    }
-  ]
+  ['http://json-schema.org/draft-04/schema', byDraft['4']],
+  ['https://json-schema.org/draft-04/schema', byDraft['4']],
+  ['http://json-schema.org/draft-07/schema', byDraft['7']],
+  ['https://json-schema.org/draft-07/schema', byDraft['7']],
+  ['https://json-schema.org/draft/2019-09/schema', byDraft['2019-09']],
+  ['https://json-schema.org/draft/2020-12/schema', byDraft['2020-12']]
 ]);
 const cache = new WeakMap<Record<string, boolean>, Dialect>();
 
 export function resolveDialect(
   schema: Schema,
-  draft: SchemaDraft,
+  draft: SchemaDraft | undefined,
   lookup: SchemaLookup
 ): Dialect {
   const dialect = lookup[dialects]?.get(schema);
-  if (typeof dialect !== 'string') return dialect ?? defaults;
-  if (draft === '4' || draft === '7') return defaults;
+  if (typeof dialect === 'object') return dialect;
+  const fallback = draft === undefined ? defaults : byDraft[draft];
+  if (!dialect || draft === '4' || draft === '7') return fallback;
   const meta = lookup[dialect];
-  if (typeof meta !== 'object' || !meta.$vocabulary) return defaults;
+  if (typeof meta !== 'object' || !meta.$vocabulary) return fallback;
 
   const declaration = meta.$vocabulary;
   const cached = cache.get(declaration);

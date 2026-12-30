@@ -38,6 +38,57 @@ describe('Validator', () => {
     expect(validator.validate('hello world').valid).to.equal(false);
   });
 
+  describe('draft selection', () => {
+    it('ignores unevaluatedProperties in drafts 4 and 7 (#184)', () => {
+      const schema: Schema = {
+        properties: { name: { type: 'string' } },
+        unevaluatedProperties: false
+      };
+      const data = { name: 'Alice', extra: 1 };
+      for (const draft of ['4', '7', '2019-09', '2020-12'] as const) {
+        const expected = draft === '4' || draft === '7';
+        const validator = new Validator(schema, draft);
+        expect(validator.validate(data).valid, draft).to.equal(expected);
+        expect(validate(data, schema, draft).valid, draft).to.equal(expected);
+        expect(validator.validate({ name: 1 }).valid, draft).to.equal(false);
+      }
+    });
+
+    it('uses the root $schema ahead of the draft argument (#154)', () => {
+      const schema = {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        $ref: '#/definitions/any',
+        definitions: { any: {} },
+        type: 'string'
+      } satisfies Schema;
+      const validator = new Validator(schema);
+      expect(validator).to.have.property('draft', '7');
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(new Validator(schema, '2020-12').validate(1).valid).to.equal(true);
+      expect(validate(1, schema, '2020-12').valid).to.equal(true);
+    });
+
+    it('keeps the permissive defaults only when no draft is selected', () => {
+      const schema = { properties: { list: { prefixItems: [false] } } };
+      const data = { list: [1] };
+      expect(new Validator(schema).validate(data).valid).to.equal(false);
+      expect(validate(data, schema).valid).to.equal(false);
+      expect(new Validator(schema, '2019-09').validate(data).valid).to.equal(
+        true
+      );
+      expect(validate(data, schema, '2019-09').valid).to.equal(true);
+      expect(validate(data, schema, '2020-12').valid).to.equal(false);
+    });
+
+    it('passes the selected draft to a referenced schema without $schema', () => {
+      const id = 'https://example.com/values';
+      const validator = new Validator({ $ref: id }, '4');
+      validator.addSchema({ $id: id, items: { const: 1, type: 'number' } });
+      expect(validator.validate([2]).valid).to.equal(true);
+      expect(validator.validate(['a']).valid).to.equal(false);
+    });
+  });
+
   describe('cross-draft references', () => {
     const id = 'https://example.com/target';
 
