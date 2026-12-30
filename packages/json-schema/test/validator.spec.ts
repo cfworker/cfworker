@@ -755,6 +755,70 @@ describe('Validator', () => {
     }
   });
 
+  describe('iri and iri-reference', () => {
+    const iri = new Validator({ format: 'iri' }, '2020-12');
+    const reference = new Validator({ format: 'iri-reference' }, '2020-12');
+
+    it('allows Unicode in both formats and relative paths only in references', () => {
+      const absolute = 'https://名前@例え.テスト/道%20順?町=東京#地図';
+      expect(iri.validate(absolute).valid).to.equal(true);
+      expect(reference.validate(absolute).valid).to.equal(true);
+      expect(iri.validate('道/順').valid).to.equal(false);
+      expect(reference.validate('道/順').valid).to.equal(true);
+      expect(
+        new Validator({ format: 'uri' }).validate(absolute).valid
+      ).to.equal(false);
+    });
+
+    it('allows an empty path after the scheme', () => {
+      for (const value of ['x:', 'x:?q=東京', 'x:#地図']) {
+        expect(iri.validate(value).valid, value).to.equal(true);
+        expect(reference.validate(value).valid, value).to.equal(true);
+      }
+    });
+
+    it('allows private-use characters only in the query', () => {
+      for (const char of ['\ue000', '\uf8ff', '\u{f0000}', '\u{10fffd}']) {
+        expect(
+          iri.validate('https://例.test/?q=' + char + '#x').valid
+        ).to.equal(true);
+        expect(reference.validate('?' + char).valid).to.equal(true);
+        expect(reference.validate('/' + char + '?q').valid).to.equal(false);
+        expect(reference.validate('?q#' + char).valid).to.equal(false);
+        expect(reference.validate('#?q=' + char).valid).to.equal(false);
+      }
+    });
+
+    it('preserves URI syntax and rejects characters outside the IRI ranges', () => {
+      for (const valid of [
+        '/\u00a0',
+        '/\u{1fffd}',
+        '/\u{e1000}',
+        '/\u{efffd}'
+      ]) {
+        expect(reference.validate(valid).valid, valid).to.equal(true);
+      }
+      for (const invalid of [
+        'htτp://example.com',
+        '//例.test:８０',
+        '/例%2',
+        '/例%zz',
+        '/\u009f',
+        '/\ud800',
+        '/\udfff',
+        '/\ufdd0',
+        '/\u{1fffe}',
+        '/\u{e0fff}',
+        '?\u{10fffe}'
+      ]) {
+        expect(
+          reference.validate(invalid).valid,
+          JSON.stringify(invalid)
+        ).to.equal(false);
+      }
+    });
+  });
+
   it('only accepts T, t, or ASCII space as the date-time separator', () => {
     const validator = new Validator({ format: 'date-time' }, '2020-12');
 

@@ -74,6 +74,9 @@ export const format: Record<string, (s: string) => boolean> = {
   duration: DURATION,
   uri,
   'uri-reference': uriReference,
+  // An IRI requires a scheme but allows an empty path (e.g. "x:?q=東京").
+  iri: str => URI_SCHEME.test(str) && iriReference(str),
+  'iri-reference': iriReference,
   'uri-template': bind(URITEMPLATE),
   url: bind(URL_),
   email: EMAIL,
@@ -183,6 +186,27 @@ function uriReference(str: string): boolean {
 function uri(str: string): boolean {
   // http://jmrware.com/articles/2009/uri_regexp/URI_regex.html + optional protocol + required "."
   return NOT_URI_FRAGMENT.test(str) && URI_PATTERN.test(str);
+}
+
+// RFC 3987 section 2.2: ucschar and iprivate.
+const IRI_UCSCHAR =
+  /[\u00a0-\ud7ff\uf900-\ufdcf\ufdf0-\uffef\u{10000}-\u{1fffd}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}\u{40000}-\u{4fffd}\u{50000}-\u{5fffd}\u{60000}-\u{6fffd}\u{70000}-\u{7fffd}\u{80000}-\u{8fffd}\u{90000}-\u{9fffd}\u{a0000}-\u{afffd}\u{b0000}-\u{bfffd}\u{c0000}-\u{cfffd}\u{d0000}-\u{dfffd}\u{e1000}-\u{efffd}]+/gu;
+const IRI_PRIVATE =
+  /[\ue000-\uf8ff\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]+/gu;
+
+// RFC 3987 section 3.1. Encode only the permitted non-ASCII characters so
+// uriReference still rejects malformed escapes and illegal characters.
+function iriReference(str: string): boolean {
+  const query = str.indexOf('?');
+  if (query !== -1) {
+    const fragment = str.indexOf('#');
+    str = str.replace(IRI_PRIVATE, (chars, index) =>
+      index > query && (fragment === -1 || index < fragment)
+        ? encodeURIComponent(chars)
+        : chars
+    );
+  }
+  return uriReference(str.replace(IRI_UCSCHAR, encodeURIComponent));
 }
 
 const Z_ANCHOR = /[^\\]\\Z/;
