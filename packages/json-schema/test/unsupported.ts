@@ -126,43 +126,6 @@ const idnHostname: UnsupportedCases = {
   }
 };
 
-const iri: UnsupportedCases = {
-  'validation of IRIs': {
-    'invalid percent-encoding with non-hex digits': true,
-    'incomplete percent-encoding triplet': true,
-    'lone percent sign is invalid': true,
-    'an invalid IRI based on IPv6': true,
-    'an invalid relative IRI Reference': true,
-    'an invalid IRI': true,
-    'an invalid IRI though valid IRI reference': true,
-    'an IPv6 host whose embedded IPv4 has a leading zero is invalid': true,
-    'a trailing newline after a valid IRI is invalid': true,
-    'a private-use character (U+F0000) in a fragment is invalid': true,
-    'non-ASCII character in scheme is invalid': true,
-    'scheme starting with a digit is invalid': true,
-    'invalid character in scheme': true,
-    'non-numeric port is invalid': true,
-    'more than one at-sign in the authority is invalid': true,
-    'square brackets are not allowed in a path segment': true
-  }
-};
-
-const iriReference: UnsupportedCases = {
-  'validation of IRI References': {
-    'an invalid IRI Reference': true,
-    'an invalid IRI fragment': true,
-    'an embedded IPv4 with a leading zero is invalid': true,
-    'a private-use character (U+F0000) in a fragment is invalid': true,
-    'a trailing newline after a valid IRI Reference is invalid': true,
-    'invalid percent-encoding with non-hex digits': true,
-    'incomplete percent-encoding triplet': true,
-    'lone percent sign is invalid': true,
-    'a non-numeric port in a network-path reference is invalid': true,
-    'more than one at-sign in the authority is invalid': true,
-    'a colon in the first segment of a relative-path reference': true
-  }
-};
-
 // JavaScript numbers round distinct JSON values to the same value in these cases.
 const precision: UnsupportedCases = {
   'maximum integer comparison': { 'just above the maximum is invalid': true },
@@ -230,12 +193,6 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
   'draft7/format-idn-hostname': idnHostname,
   'draft2019-09/format-idn-hostname': idnHostname,
   'draft2020-12/format-idn-hostname': idnHostname,
-  'draft7/format-iri': iri,
-  'draft2019-09/format-iri': iri,
-  'draft2020-12/format-iri': iri,
-  'draft7/format-iri-reference': iriReference,
-  'draft2019-09/format-iri-reference': iriReference,
-  'draft2020-12/format-iri-reference': iriReference,
 
   'draft4/optional/bignum': {
     ...precision,
