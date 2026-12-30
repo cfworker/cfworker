@@ -139,14 +139,37 @@ describe('Validator', () => {
       expect(v2020.validate({ a: 1 }).valid).to.equal(true);
     });
 
-    it('keeps the built-in format policy when a standard meta-schema is loaded', () => {
+    it('keeps the built-in format policy for standard meta-schema URIs', () => {
       const standard = 'https://json-schema.org/draft/2020-12/schema';
+      const builtin = metaSchemas.find(schema => schema.$id === standard)!;
+      for (const $schema of [standard, standard + '#', 'schema']) {
+        const validator = new Validator(
+          {
+            $id: 'https://json-schema.org/draft/2020-12/example',
+            $schema,
+            format: 'ipv4'
+          },
+          '2020-12'
+        );
+        validator.addSchema(builtin);
+        expect(validator.validate('invalid').valid, $schema).to.equal(false);
+      }
+    });
+
+    it('skips disabled keyword groups in a core-only dialect', () => {
       const validator = new Validator(
-        { $schema: standard, format: 'ipv4' },
+        {
+          $schema,
+          type: 'string',
+          properties: { a: false },
+          unevaluatedProperties: false,
+          format: 'ipv4'
+        },
         '2020-12'
       );
-      validator.addSchema(metaSchemas.find(schema => schema.$id === standard)!);
-      expect(validator.validate('invalid').valid).to.equal(false);
+      validator.addSchema(meta({}));
+      expect(validator.validate({ a: 1 }).valid).to.equal(true);
+      expect(validator.validate('invalid').valid).to.equal(true);
     });
 
     it('distinguishes format annotations from assertions in custom dialects', () => {

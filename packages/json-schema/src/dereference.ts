@@ -61,6 +61,21 @@ function resolveURI(reference: string, baseURI: URL): URL {
   return url;
 }
 
+function isStandardDialect(uri: string): boolean {
+  return (
+    uri === 'https://json-schema.org/draft/2019-09/schema' ||
+    uri === 'https://json-schema.org/draft/2020-12/schema'
+  );
+}
+
+function customDialect(uri: string, baseURI: URL): string | undefined {
+  // Skip URL parsing for the common case. Relative and normalized URIs
+  // can also identify a standard meta-schema.
+  if (isStandardDialect(uri)) return undefined;
+  const resolved = resolveURI(uri, baseURI).href.replace(/#$/, '');
+  return isStandardDialect(resolved) ? undefined : resolved;
+}
+
 export const schemaKeyword: Record<string, boolean> = {
   additionalItems: true,
   unevaluatedItems: true,
@@ -268,13 +283,7 @@ function indexSchema(
   // Each resource inherits its enclosing dialect unless it declares its
   // own. Store the URI since the meta-schema may be added later.
   if (basePointer === '' && schema.$schema) {
-    dialect = resolveURI(schema.$schema, baseURI).href.replace(/#$/, '');
-    if (
-      dialect === 'https://json-schema.org/draft/2019-09/schema' ||
-      dialect === 'https://json-schema.org/draft/2020-12/schema'
-    ) {
-      dialect = undefined;
-    }
+    dialect = customDialect(schema.$schema, baseURI);
   }
   if (dialect) {
     (lookup[dialects] ??= new WeakMap()).set(schema, dialect);
