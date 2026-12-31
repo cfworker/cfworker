@@ -1,126 +1,270 @@
 # @cfworker/json-schema
 
-![](https://badgen.net/bundlephobia/minzip/@cfworker/json-schema)
-![](https://badgen.net/bundlephobia/min/@cfworker/json-schema)
-![](https://badgen.net/bundlephobia/dependency-count/@cfworker/json-schema)
-![](https://badgen.net/bundlephobia/tree-shaking/@cfworker/json-schema)
-![](https://badgen.net/npm/types/@cfworker/json-schema?icon=typescript)
+Validate JavaScript values against [JSON Schema](https://json-schema.org/) in Cloudflare Workers, Node.js, and modern browsers. The validator reads schemas directly, without `eval`, `new Function`, or a separate compilation step.
 
-A JSON schema validator that will run on Cloudflare workers. Supports drafts 4, 7, 2019-09, and 2020-12.
+It supports drafts 4, 7, 2019-09, and 2020-12, includes TypeScript types, and has no runtime dependencies.
 
-We run the [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite) against all four supported drafts. The runner disables format assertions for examples tagged `format-annotation` and uses the default behavior for the other examples.
+```sh
+npm install @cfworker/json-schema
+```
 
-[test/unsupported.ts](./test/unsupported.ts) tracks known validation differences and expected errors. The suite fails when a listed example starts passing, an expected error changes or an entry no longer matches an upstream test.
+[Quick start](#quick-start) · [Errors](#reading-errors) · [Cloudflare Workers](#cloudflare-workers) · [TypeScript](#typescript) · [Options](#options) · [References](#schema-references) · [Troubleshooting](#troubleshooting)
 
-While this library is not the fastest due to lack of code generation, it's consistently among the [most spec compliant](https://json-schema.org/implementations.html#benchmarks).
+## Quick start
 
-## Background
+Create a `Validator` once for each schema, then call `validator.validate(value)` for every input. The validator reuses its index of schema references across calls.
 
-_Why another JSON schema validator?_
-
-Cloudflare workers do not have APIs required by [Ajv](https://ajv.js.org/) schema compilation (`eval` or `new Function(code)`).
-If possible use Ajv in a build step to precompile your schema. Otherwise this library could work for you.
-
-## Basic usage
+This signup form requires a nonempty name and a valid email address. To try it in Node.js, save the example as `signup.mjs` and run `node signup.mjs`.
 
 ```js
 import { Validator } from '@cfworker/json-schema';
 
-const validator = new Validator({ type: 'number' });
-
-const result = validator.validate(7);
-```
-
-## Select a schema draft
-
-Pass a `ValidationOptions` object to `new Validator(schema, options)` or `validate(instance, schema, options)`. The `draft` option selects which keywords apply. A supported draft declared with `$schema` takes precedence. If you omit both, the validator keeps its existing permissive keyword set.
-
-```js
-const schema = { type: 'object', unevaluatedProperties: false };
-new Validator(schema, { draft: '4' }).validate({ extra: true }).valid; // true
-new Validator(schema, { draft: '2019-09' }).validate({ extra: true }).valid; // false
-```
-
-Existing calls to `new Validator(schema, draft, shortCircuit)` and `validate(instance, schema, draft, lookup, shortCircuit)` still work. If you already have a schema lookup from `dereference`, you can pass it as the fourth argument to `validate(instance, schema, options, lookup)`.
-
-## Format assertions
-
-By default, the validator checks known formats such as `email` and `date-time`. Set `formatAssertions` to `false` to treat `format` as an annotation. Other constraints still apply.
-
-```ts
-import { Validator, validate, type Schema, type ValidationOptions } from '@cfworker/json-schema';
-
-const schema: Schema = { type: 'string', format: 'email' };
-const options: ValidationOptions = { draft: '2020-12', formatAssertions: false };
-const validator = new Validator(schema, options);
-
-validator.validate('invalid').valid; // true
-validator.validate(42).valid; // false
-validate('invalid', schema, options).valid; // true
-```
-
-The option applies to nested and referenced schemas. A custom dialect that declares the 2020-12 [Format-Assertion vocabulary](https://json-schema.org/draft/2020-12/json-schema-validation#section-7.2.2) still enforces formats.
-
-## Add schemas
-
-```js
 const validator = new Validator({
-  $id: 'https://foo.bar/baz',
-  $ref: '/beep'
-});
-
-validator.addSchema({ $id: 'https://foo.bar/beep', type: 'boolean' });
-```
-
-Schemas registered with `addSchema` and embedded resources with their own `$id` can select a different draft with `$schema`. A `$ref` uses the target resource's draft, even when it points directly to a subschema. Targets without a draft declaration inherit the caller's draft. Keywords beside the `$ref` follow the caller's draft.
-
-## Custom meta-schemas
-
-For drafts 2019-09 and 2020-12, register a custom meta-schema with `addSchema` and reference its URI in `$schema`. Its [`$vocabulary`](https://json-schema.org/draft/2020-12/json-schema-core#section-8.1.2) declaration controls which groups of keywords the validator applies.
-
-```js
-const $schema = 'https://example.com/custom';
-const validator = new Validator({
-  $schema,
-  properties: { private: false, count: { minimum: 1 } }
-}, { draft: '2020-12' });
-
-validator.addSchema({
-  $id: $schema,
-  $vocabulary: {
-    'https://json-schema.org/draft/2020-12/vocab/core': true,
-    'https://json-schema.org/draft/2020-12/vocab/applicator': true
-  }
-});
-
-validator.validate({ private: true }).valid; // false, properties applies
-validator.validate({ count: 0 }).valid; // true, the validation vocabulary is absent
-```
-
-If the meta-schema is unavailable or omits `$vocabulary`, the validator falls back to the selected draft or its defaults. A declaration must require the core vocabulary. Unknown required vocabularies cause validation to throw. A value of `false` allows implementations to ignore an unknown vocabulary and leaves recognized vocabularies active.
-
-## Include all errors
-
-By default the validator stops processing after the first error. Set `shortCircuit` to `false` to collect all errors. You can combine it with `draft` and `formatAssertions` in the same options object.
-
-```js
-const schema = {
   type: 'object',
-  required: ['name', 'email', 'number', 'bool'],
+  required: ['name', 'email'],
   properties: {
-    name: { type: 'string' },
-    email: { type: 'string', format: 'email' },
-    number: { type: 'number' },
-    bool: { type: 'boolean' }
+    name: { type: 'string', minLength: 1 },
+    email: { type: 'string', format: 'email' }
+  },
+  additionalProperties: false
+});
+
+const signup = { name: 'Lee', email: 'lee@example.com' };
+console.log(validator.validate(signup)); // { valid: true, errors: [] }
+
+const result = validator.validate({ name: 'Lee', email: 'lee' });
+if (!result.valid) {
+  for (const { instanceLocation, error } of result.errors) {
+    console.log(instanceLocation, error);
+  }
+}
+```
+
+Validation is synchronous. **Check `result.valid`** because both success and failure return an object. On success, `result.errors` is empty.
+
+The schema uses `properties` to describe each field and `required` to make both fields mandatory. Setting `additionalProperties: false` rejects extra fields.
+
+If you have JSON text, call `JSON.parse(text)` first. The validator checks the parsed value without changing its types or filling in missing fields from `default`.
+
+For CommonJS, use `const { Validator } = require('@cfworker/json-schema')`.
+
+## Reading errors
+
+The second signup has one invalid field, but the loop prints two lines.
+
+```text
+# Property "email" does not match schema.
+#/email String does not match format "email".
+```
+
+The first entry names the field on the signup object. The second explains which rule failed. Even with the default `shortCircuit: true`, a single failure can produce several entries.
+
+| Field              | Example                                 | How to use it                                    |
+| ------------------ | --------------------------------------- | ------------------------------------------------ |
+| `instanceLocation` | `#/email`                               | Find the value in the input. `#` means the root. |
+| `keyword`          | `format`                                | Identify the failed rule in your code.           |
+| `keywordLocation`  | `#/properties/email/format`             | Trace the validation path through the schema.    |
+| `error`            | `String does not match format "email".` | Read the reason for the failure.                 |
+
+Locations use JSON Pointer fragments. For example, `#/users/0/email` points to the first user’s email in a list.
+
+If you omit `email`, the `required` error points to the object that’s missing the field. Here’s the result of `validator.validate({ name: 'Lee' })`.
+
+```json
+{
+  "valid": false,
+  "errors": [
+    {
+      "instanceLocation": "#",
+      "keyword": "required",
+      "keywordLocation": "#/required",
+      "error": "Instance does not have required property \"email\"."
+    }
+  ]
+}
+```
+
+## Cloudflare Workers
+
+Create the validator outside `fetch` so requests can share it. Set `shortCircuit: false` to report problems with both fields in a single response.
+
+```js
+import { Validator } from '@cfworker/json-schema';
+
+const validator = new Validator(
+  {
+    type: 'object',
+    required: ['name', 'email'],
+    properties: {
+      name: { type: 'string', minLength: 1 },
+      email: { type: 'string', format: 'email' }
+    },
+    additionalProperties: false
+  },
+  { shortCircuit: false }
+);
+
+export default {
+  async fetch(request) {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: 'Expected a JSON body.' }, { status: 400 });
+    }
+
+    const result = validator.validate(body);
+    return Response.json(result, { status: result.valid ? 200 : 422 });
   }
 };
-
-const validator = new Validator(schema, { draft: '2019-09', shortCircuit: false });
-
-const result = validator.validate({
-  name: 'hello',
-  email: 5, // invalid type
-  number: 'Hello' // invalid type
-  bool: 'false' // invalid type
-});
 ```
+
+| POST body                                  | Response                                    |
+| ------------------------------------------ | ------------------------------------------- |
+| `{"name":"Lee","email":"lee@example.com"}` | `200` with `valid: true`                    |
+| `{"name":"","email":"lee"}`                | `422` with errors at `#/name` and `#/email` |
+| `{"name":`                                 | `400` because the JSON is incomplete        |
+
+## TypeScript
+
+Use `satisfies Schema` when you declare a schema separately. TypeScript can then catch mistakes like `minLength: '1'` and preserve the literal types that `Validator` expects.
+
+```ts
+import {
+  Validator,
+  type Schema,
+  type ValidationOptions
+} from '@cfworker/json-schema';
+
+const emailSchema = { type: 'string', format: 'email' } satisfies Schema;
+const options: ValidationOptions = { draft: '2020-12' };
+const validator = new Validator(emailSchema, options);
+
+export function checkEmail(value: unknown) {
+  return validator.validate(value);
+}
+```
+
+`validator.validate` returns a `ValidationResult` with `errors: OutputUnit[]`. Checking `result.valid` does not narrow the input’s TypeScript type.
+
+## Options
+
+Pass any combination of these settings as the second argument to `new Validator(schema, options)`.
+
+| Option             | Default | Effect                                                                                         |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------------- |
+| `draft`            | Unset   | Choose the fallback draft with `'4'`, `'7'`, `'2019-09'`, or `'2020-12'`.                      |
+| `shortCircuit`     | `true`  | Stop early where possible. Set to `false` to collect errors across properties and array items. |
+| `formatAssertions` | `true`  | Check known string formats. Set to `false` to treat `format` as an annotation.                 |
+
+For a single check, import `validate` from `@cfworker/json-schema` and call `validate(value, schema)`. You can pass the same options as a third argument.
+
+### Choosing a draft
+
+A draft is a version of JSON Schema. It determines which rules apply. For example, draft 2020-12 checks `prefixItems` in arrays and draft 7 ignores it.
+
+Declare the version in your schema with `$schema: 'https://json-schema.org/draft/2020-12/schema'`, or pass `{ draft: '2020-12' }` in the options. A supported `$schema` takes precedence. With neither setting, the validator applies a mix of keywords from several drafts.
+
+### Checking formats
+
+Pair `format` with `type: 'string'` to reject non-string values. By default the validator checks formats it recognizes and ignores unknown formats.
+
+```js
+import { Validator } from '@cfworker/json-schema';
+
+const schema = { type: 'string', format: 'email' };
+const email = new Validator(schema);
+const text = new Validator(schema, { formatAssertions: false });
+
+console.log(email.validate('lee').valid); // false
+console.log(text.validate('lee').valid); // true
+console.log(text.validate(42).valid); // false
+```
+
+The setting also applies to nested and referenced schemas. A custom dialect that explicitly enables the 2020-12 Format-Assertion vocabulary still requires format checks.
+
+### Custom formats
+
+To define a format, register a function that takes a string and returns a boolean. Do this once at startup because the `format` object is shared by all validators using the same module.
+
+```js
+import { Validator, format } from '@cfworker/json-schema';
+
+format['invite-code'] = value => /^[A-Z]{4}-[0-9]{4}$/.test(value);
+
+const validator = new Validator({ type: 'string', format: 'invite-code' });
+console.log(validator.validate('JOIN-1234').valid); // true
+console.log(validator.validate('JOIN-42').valid); // false
+```
+
+Use `Object.keys(format)` to see all available names, including built-ins such as `date-time`, `email`, `idn-email`, `ipv4`, `uri`, and `uuid`.
+
+## Schema references
+
+Use `$ref` to apply the same rule in several places. Within one document, `#/$defs/email` points to the `email` schema under `$defs`.
+
+```js
+import { Validator } from '@cfworker/json-schema';
+
+const validator = new Validator({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $defs: { email: { type: 'string', format: 'email' } },
+  type: 'object',
+  required: ['email'],
+  properties: {
+    email: { $ref: '#/$defs/email' },
+    recoveryEmail: { $ref: '#/$defs/email' }
+  }
+});
+
+const user = { email: 'lee@example.com' };
+console.log(validator.validate(user).valid); // true
+console.log(validator.validate({ ...user, recoveryEmail: 'lee' }).valid); // false
+```
+
+### Referencing another document
+
+The validator resolves references locally. It never downloads a schema. Register each external schema with `addSchema` before validation.
+
+```js
+import { Validator } from '@cfworker/json-schema';
+
+const validator = new Validator({
+  $id: 'https://example.com/schemas/signup.json',
+  type: 'object',
+  required: ['email'],
+  properties: { email: { $ref: 'email.json' } }
+});
+
+validator.addSchema({
+  $id: 'https://example.com/schemas/email.json',
+  type: 'string',
+  format: 'email'
+});
+
+console.log(validator.validate({ email: 'lee@example.com' }).valid); // true
+console.log(validator.validate({ email: 'lee' }).valid); // false
+```
+
+The signup schema’s `$id` supplies the base URI for `email.json`. If an external schema has no `$id`, pass its URI as the second argument to `validator.addSchema(schema, uri)`.
+
+A referenced document can declare its own draft with `$schema`. Otherwise it inherits the draft of the schema that references it.
+
+## Troubleshooting
+
+When a JSON value fails a rule, you get `valid: false`. Schema setup problems and unsupported JavaScript values can throw exceptions.
+
+| Exception                                         | What to check                                                                                                                                 |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unresolved $ref`                                 | Compare the resolved URI in the exception with the `$id` you registered. Relative references resolve against the enclosing schema’s base URI. |
+| `Duplicate schema URI`                            | Give each distinct schema its own ID within a validator.                                                                                      |
+| `object is not extensible`                        | The validator adds non-enumerable metadata to schema objects. If yours is frozen, pass a copy made with `structuredClone(schema)`.            |
+| `Instances of "undefined" type are not supported` | Omit absent properties. Use `null` for an explicit empty value if the schema allows it.                                                       |
+
+## Further reading
+
+- [Creating your first schema](https://json-schema.org/learn/getting-started-step-by-step) walks through building a schema from a JSON document.
+- The [JSON Schema reference](https://json-schema.org/understanding-json-schema/reference) explains individual keywords and how to combine them.
+- The package’s [known validation differences](https://github.com/cfworker/cfworker/blob/main/packages/json-schema/test/unsupported.ts) include cases where JavaScript rounds large numbers or high-precision decimals.
+
+[Changelog](https://github.com/cfworker/cfworker/blob/main/packages/json-schema/CHANGELOG.md) · [MIT license](https://github.com/cfworker/cfworker/blob/main/LICENSE.md)
