@@ -1,4 +1,4 @@
-import { dereference } from './dereference.js';
+import { dereference, initialBaseURI } from './dereference.js';
 import { dialects, hasDynamicRef, SchemaLookup } from './schema-lookup.js';
 import {
   Schema,
@@ -49,9 +49,22 @@ export class Validator {
   }
 
   public addSchema(schema: Schema, id?: string): void {
+    let alias: URL | undefined;
     if (id) {
-      schema = { ...schema, $id: id };
+      schema = { ...schema };
+      const uri = new URL(id, initialBaseURI);
+      const ownId = schema.$id || schema['id'];
+      if (ownId && URL.canParse(ownId, uri.href)) {
+        const ownURI = new URL(ownId, uri);
+        // An id with a fragment does not name the whole document.
+        if (!uri.hash && !ownURI.hash) {
+          alias = ownURI;
+          id = uri.href;
+        }
+      }
+      // The given id stays the base URI. The schema's own $id is only an alias.
+      schema.$id = id;
     }
-    dereference(schema, this.lookup);
+    dereference(schema, this.lookup, alias);
   }
 }

@@ -246,7 +246,7 @@ console.log(validator.validate({ email: 'lee@example.com' }).valid); // true
 console.log(validator.validate({ email: 'lee' }).valid); // false
 ```
 
-The signup schema’s `$id` supplies the base URI for `email.json`. If an external schema has no `$id`, pass its URI as the second argument to `validator.addSchema(schema, uri)`.
+The signup schema’s `$id` supplies the base URI for `email.json`. If an external schema has no `$id`, pass its URI as the second argument to `validator.addSchema(schema, uri)`. If it has an `$id` too, a `$ref` can use either one, and relative references inside the schema resolve against the URI you passed.
 
 A referenced document can declare its own draft with `$schema`. Otherwise it inherits the draft of the schema that references it.
 

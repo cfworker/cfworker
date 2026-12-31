@@ -112,6 +112,96 @@ describe('Validator', () => {
     });
   });
 
+  describe('addSchema with an id for a schema that has its own $id', () => {
+    const id = 'https://cdn.example/user';
+    const ownId = 'https://schemas.example/user.json';
+    const user: Schema = {
+      $id: ownId,
+      properties: { name: { $ref: `${ownId}#/$defs/name` } },
+      $defs: { name: { $anchor: 'name', type: 'string' } }
+    };
+
+    function expectString($ref: string, schema: Schema, givenId: string) {
+      const validator = new Validator({ $ref });
+      validator.addSchema(schema, givenId);
+      expect(validator.validate('a').valid, $ref).to.equal(true);
+      expect(validator.validate(1).valid, $ref).to.equal(false);
+    }
+
+    it('resolves references to both URIs', () => {
+      for (const uri of [id, ownId]) {
+        const validator = new Validator({ $ref: uri });
+        validator.addSchema(user, id);
+        expect(validator.validate({ name: 'a' }).valid, uri).to.equal(true);
+        expect(validator.validate({ name: 1 }).valid, uri).to.equal(false);
+        expectString(uri + '#/$defs/name', user, id);
+        expectString(uri + '#name', user, id);
+      }
+      expectString(ownId, { id: ownId, type: 'string' }, id);
+    });
+
+    it('resolves a relative id and a relative $id', () => {
+      const schema: Schema = { $id: ownId, type: 'string' };
+      expectString('schemas/user', schema, 'schemas/user');
+      expectString(ownId, schema, 'schemas/user');
+      expectString(
+        'https://cdn.example/user.json',
+        { $id: 'user.json', type: 'string' },
+        id
+      );
+    });
+
+    it('resolves relative references against the given id', () => {
+      const validator = new Validator({ $ref: ownId });
+      validator.addSchema({ $id: ownId, items: { $ref: 'name' } }, id);
+      validator.addSchema({ type: 'string' }, 'https://cdn.example/name');
+      expect(validator.validate(['a']).valid).to.equal(true);
+      expect(validator.validate([1]).valid).to.equal(false);
+    });
+
+    it('accepts schemas that share an $id', () => {
+      const validator = new Validator({
+        $id: ownId,
+        properties: { a: { $ref: id }, b: { $ref: id + '2' } }
+      });
+      validator.addSchema({ $id: ownId, type: 'string' }, id);
+      validator.addSchema({ $id: ownId, type: 'number' }, id + '2');
+      expect(validator.validate({ a: 'a', b: 1 }).valid).to.equal(true);
+      expect(validator.validate({ a: 1 }).valid).to.equal(false);
+      expect(validator.validate({ b: 'a' }).valid).to.equal(false);
+    });
+
+    it('ignores an own $id that cannot name the document', () => {
+      const type = 'string';
+      expectString(id, { $id: 'http://[', type }, id);
+      expectString('urn:x:user', { $id: 'user.json', type }, 'urn:x:user');
+      expect(() =>
+        expectString(ownId, { $id: ownId + '#user', type }, id)
+      ).to.throw(`Unresolved $ref "${ownId}"`);
+    });
+
+    it('keeps the own $id free when the given id has a fragment', () => {
+      const validator = new Validator({ $id: ownId, $ref: id + '#user' });
+      validator.addSchema({ $id: ownId, type: 'string' }, id + '#user');
+      expect(validator.validate('a').valid).to.equal(true);
+      expect(validator.validate(1).valid).to.equal(false);
+    });
+
+    it('applies the $vocabulary of a custom meta-schema', () => {
+      const validator = new Validator({ $schema: ownId, minimum: 5 });
+      validator.addSchema(
+        {
+          $id: ownId,
+          $vocabulary: {
+            'https://json-schema.org/draft/2020-12/vocab/core': true
+          }
+        },
+        id
+      );
+      expect(validator.validate(1).valid).to.equal(true);
+    });
+  });
+
   describe('draft selection', () => {
     it('ignores unevaluatedProperties in drafts 4 and 7 (#184)', () => {
       const schema: Schema = {
