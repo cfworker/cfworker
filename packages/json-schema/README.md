@@ -153,7 +153,7 @@ Pass any combination of these settings as the second argument to `new Validator(
 
 | Option             | Default | Effect                                                                                         |
 | ------------------ | ------- | ---------------------------------------------------------------------------------------------- |
-| `draft`            | Unset   | Choose the fallback draft with `'4'`, `'7'`, `'2019-09'`, or `'2020-12'`.                      |
+| `draft`            | Unset   | Choose the root draft with `'4'`, `'7'`, `'2019-09'`, or `'2020-12'`.                          |
 | `shortCircuit`     | `true`  | Stop early where possible. Set to `false` to collect errors across properties and array items. |
 | `formatAssertions` | `true`  | Check known string formats. Set to `false` to treat `format` as an annotation.                 |
 
@@ -163,7 +163,19 @@ For a single check, import `validate` from `@cfworker/json-schema` and call `val
 
 A draft is a version of JSON Schema. It determines which rules apply. For example, draft 2020-12 checks `prefixItems` in arrays and draft 7 ignores it.
 
-Declare the version in your schema with `$schema: 'https://json-schema.org/draft/2020-12/schema'`, or pass `{ draft: '2020-12' }` in the options. A supported `$schema` takes precedence. With neither setting, the validator applies a mix of keywords from several drafts.
+An explicit draft overrides the root schema’s `$schema` in both `Validator` and `validate`. You can pass it by name (`{ draft: '7' }`) or by position (`'7'`). If you omit the draft, the validator uses a supported `$schema`. With neither setting, it applies a mix of keywords from several drafts.
+
+```js
+import { validate } from '@cfworker/json-schema';
+
+const schema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  prefixItems: [false]
+};
+
+console.log(validate([1], schema).valid); // false
+console.log(validate([1], schema, { draft: '7' }).valid); // true
+```
 
 ### Checking formats
 
@@ -248,7 +260,7 @@ console.log(validator.validate({ email: 'lee' }).valid); // false
 
 The signup schema’s `$id` supplies the base URI for `email.json`. If an external schema has no `$id`, pass its URI as the second argument to `validator.addSchema(schema, uri)`.
 
-A referenced document can declare its own draft with `$schema`. Otherwise it inherits the draft of the schema that references it.
+A referenced resource can declare its own draft with `$schema`, even when you override the root draft. Otherwise it inherits the draft of the schema that references it.
 
 ## Troubleshooting
 

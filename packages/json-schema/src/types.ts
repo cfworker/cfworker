@@ -1,7 +1,7 @@
 export type SchemaDraft = '4' | '7' | '2019-09' | '2020-12';
 
 export interface ValidationOptions {
-  /** Fallback draft when the schema does not declare a supported $schema. */
+  /** Override the draft declared by the root schema's $schema. */
   draft?: SchemaDraft;
   /** Stop at the first error where possible. Defaults to true. */
   shortCircuit?: boolean;

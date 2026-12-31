@@ -281,7 +281,10 @@ function indexSchema(
   // Each resource inherits its enclosing dialect unless it declares its
   // own. Keep custom URIs since the meta-schema may be added later.
   if (basePointer === '' && schema.$schema) {
-    dialect = indexDialect(schema.$schema, baseURI);
+    // Subschemas share a declaration. A separate resource declaring the same
+    // draft needs its own identity so a root override stops at its boundary.
+    const declared = indexDialect(schema.$schema, baseURI);
+    dialect = typeof declared === 'string' ? declared : { ...declared };
   }
   if (dialect) {
     (lookup[dialects] ??= new WeakMap()).set(schema, dialect);

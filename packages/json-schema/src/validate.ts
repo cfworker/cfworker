@@ -2,6 +2,7 @@ import { deepCompareStrict } from './deep-compare-strict.js';
 import { dereference } from './dereference.js';
 import { format } from './format.js';
 import { encodePointer } from './pointer.js';
+import { Dialect, dialects, SchemaLookup } from './schema-lookup.js';
 import {
   InstanceType,
   OutputUnit,
@@ -87,7 +88,7 @@ export function validate(
   evaluated?: Evaluated,
   dynamicScope?: string[] | null
 ): ValidationResult {
-  const options = resolveOptions(draftOrOptions, shortCircuit);
+  const options = resolveOptions(schema, lookup, draftOrOptions, shortCircuit);
   return evaluate(
     instance,
     schema,
@@ -104,18 +105,27 @@ export function validate(
 
 export interface ResolvedOptions {
   draft: SchemaDraft | undefined;
+  rootDialect: Dialect | undefined;
   shortCircuit: boolean;
   formatVocabulary: Vocabulary.Format | Vocabulary.FormatAssertion;
 }
 
 export function resolveOptions(
+  schema: Schema | boolean,
+  lookup: SchemaLookup,
   draftOrOptions: SchemaDraft | ValidationOptions | undefined,
   shortCircuit: boolean
 ): ResolvedOptions {
   const options =
     typeof draftOrOptions === 'object' ? draftOrOptions : undefined;
+  const draft =
+    typeof draftOrOptions === 'string' ? draftOrOptions : options?.draft;
+  const declared =
+    typeof schema === 'object' ? lookup[dialects]?.get(schema) : undefined;
+  const rootDialect = typeof declared === 'object' ? declared : undefined;
   return {
-    draft: typeof draftOrOptions === 'string' ? draftOrOptions : options?.draft,
+    draft: draft ?? rootDialect?.draft,
+    rootDialect,
     shortCircuit: options?.shortCircuit ?? shortCircuit,
     // Custom dialects can require assertions even when optional checks are off.
     formatVocabulary:
@@ -181,7 +191,7 @@ export function evaluate(
 
   // A reference can enter a resource at any JSON Pointer. Only change the
   // draft in this call so siblings of the reference keep the caller's draft.
-  const dialect = resolveDialect(schema, draft, lookup);
+  const dialect = resolveDialect(schema, draft, lookup, options);
   draft = dialect.draft;
   const active = dialect.vocabularies;
   const pre2019 = draft === '4' || draft === '7';
