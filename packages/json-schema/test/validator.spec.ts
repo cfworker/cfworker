@@ -133,7 +133,7 @@ describe('Validator', () => {
       }
     });
 
-    it('uses the root $schema ahead of the draft argument (#154)', () => {
+    it('uses the root $schema only when the caller omits the draft (#154)', () => {
       const schema = {
         $schema: 'http://json-schema.org/draft-07/schema#',
         $ref: '#/definitions/any',
@@ -143,11 +143,57 @@ describe('Validator', () => {
       const validator = new Validator(schema);
       expect(validator).to.have.property('draft', '7');
       expect(validator.validate(1).valid).to.equal(true);
-      expect(new Validator(schema, '2020-12').validate(1).valid).to.equal(true);
-      expect(validate(1, schema, '2020-12').valid).to.equal(true);
+      expect(validate(1, schema).valid).to.equal(true);
+      expect(new Validator(schema, {}).validate(1).valid).to.equal(true);
+      expect(validate(1, schema, {}).valid).to.equal(true);
+
+      const explicit = new Validator(schema, '2020-12');
+      expect(explicit.validate(1).valid).to.equal(false);
+      expect(validate(1, schema, '2020-12').valid).to.equal(false);
       const options: ValidationOptions = Object.freeze({ draft: '2020-12' });
-      expect(new Validator(schema, options).validate(1).valid).to.equal(true);
-      expect(validate(1, schema, options).valid).to.equal(true);
+      expect(new Validator(schema, options).validate(1).valid).to.equal(false);
+      expect(validate(1, schema, options).valid).to.equal(false);
+    });
+
+    it('checks normalized draft 4 bounds with the explicit draft throughout the schema', () => {
+      const schema = {
+        $schema: 'http://json-schema.org/draft-04/schema#',
+        properties: { count: { exclusiveMaximum: 5 } }
+      };
+      const lookup = dereference(schema);
+      const validator = new Validator(schema, { draft: '7' });
+      for (const count of [4, 5, 6]) {
+        expect(validator.validate({ count }).valid).to.equal(count < 5);
+        expect(validate({ count }, schema, '7', lookup, false).valid).to.equal(
+          count < 5
+        );
+      }
+    });
+
+    it('limits the override to the root declaration even when another resource names the same draft', () => {
+      const $schema = 'http://json-schema.org/draft-07/schema#';
+      const schema = {
+        $schema,
+        $defs: {
+          value: { prefixItems: [false] },
+          child: {
+            $id: 'https://example.com/child',
+            $schema,
+            prefixItems: [false]
+          }
+        },
+        properties: {
+          local: { $ref: '#/$defs/value' },
+          child: { $ref: 'https://example.com/child' }
+        }
+      };
+      const lookup = dereference(schema);
+      const data = { local: [1] };
+      expect(validate(data, schema, '2020-12', lookup).valid).to.equal(false);
+      expect(
+        validate({ child: [1] }, schema, '2020-12', lookup).valid
+      ).to.equal(true);
+      expect(validate(data, schema, {}, lookup).valid).to.equal(true);
     });
 
     it('keeps the permissive defaults only when no draft is selected', () => {

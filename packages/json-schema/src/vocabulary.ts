@@ -1,5 +1,6 @@
 import { Dialect, dialects, SchemaLookup } from './schema-lookup.js';
 import { Schema, SchemaDraft } from './types.js';
+import type { ResolvedOptions } from './validate.js';
 
 const draft2019 = 'https://json-schema.org/draft/2019-09/vocab/';
 const draft2020 = 'https://json-schema.org/draft/2020-12/vocab/';
@@ -73,10 +74,15 @@ const cache = new WeakMap<Record<string, boolean>, Dialect>();
 export function resolveDialect(
   schema: Schema,
   draft: SchemaDraft | undefined,
-  lookup: SchemaLookup
+  lookup: SchemaLookup,
+  options: ResolvedOptions
 ): Dialect {
   const dialect = lookup[dialects]?.get(schema);
-  if (typeof dialect === 'object') return dialect;
+  if (typeof dialect === 'object') {
+    return dialect === options.rootDialect && options.draft !== undefined
+      ? byDraft[options.draft]
+      : dialect;
+  }
   const fallback = draft === undefined ? defaults : byDraft[draft];
   if (!dialect || draft === '4' || draft === '7') return fallback;
   const meta = lookup[dialect];
