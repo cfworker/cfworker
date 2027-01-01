@@ -6,12 +6,16 @@
 ![](https://badgen.net/bundlephobia/tree-shaking/@cfworker/web)
 ![](https://badgen.net/npm/types/@cfworker/web?icon=typescript)
 
-Web framework for Cloudflare Workers and service workers, inspired by Koa and fastify.
+Web framework for Cloudflare Workers and service workers, inspired by Koa and Fastify.
+
+Install `@cfworker/web` with npm and use the following example as a Worker
+entry point. Try `/greetings/hello` for a valid greeting and `/greetings/hell`
+for a validation error.
 
 ```ts
 import {
   Application,
-  Middleware,
+  type Middleware,
   Router,
   validate,
   normalizePathnameMiddleware
@@ -73,24 +77,40 @@ const cors: Middleware = async ({ res }, next) => {
   await next();
 };
 
-// Compose the application
-new Application()
+const app = new Application()
   .use(normalizePathnameMiddleware)
   .use(cors)
-  .use(router.middleware)
-  .listen();
+  .use(router.middleware);
+
+export default {
+  fetch(
+    request: Request,
+    env: unknown,
+    context: { waitUntil(promise: Promise<unknown>): void }
+  ) {
+    return app.handleRequest(request, env, context);
+  }
+};
 ```
 
 ## Migrating validation from 7.x to 8.0
 
-The `validate` middleware now honors the `$schema` declaration on each request
-part. Schemas without a declaration still use draft 2019-09.
+The `validate` middleware creates a separate validator for each request part
+(`params`, `headers`, `search` and `body`). Each validator uses the draft
+declared by its schema's `$schema`. The middleware keeps the 7.x fallback of
+2019-09 for undeclared schemas, even though `@cfworker/json-schema` 5.x
+defaults to 2020-12 when used directly.
+
+If you used `false` to skip validation of a request part, omit that part
+instead. The boolean schema `false` now rejects every value it checks.
 
 If you passed a lookup from `dereference()` as the third argument, pass the
 original schema documents keyed by absolute retrieval URI instead. Keep JSON
 Pointer fragments in `$ref` values and omit them from the keys.
 
 ```ts
+import { validate } from '@cfworker/web';
+
 const uri = 'https://example.org/inputs.json';
 validate(
   { params: { $ref: uri + '#/definitions/user' } },
@@ -99,10 +119,11 @@ validate(
 );
 ```
 
-Each request part gets its own validator. The middleware registers every
-external document with each validator at setup, even if only one part uses
-it. If the body and params use different drafts, use separate `validate`
-calls and pass each call only the documents for its draft.
+Request parts can use different drafts in the same `validate` call. However,
+the middleware registers every external document with every validator at
+setup. If a document declares a draft that conflicts with another request
+part, use separate `validate` calls and give each call only the documents
+for its draft.
 
 If you registered custom formats globally in 7.x, move those checks to a
 `Validator` with a `formats` option in your own middleware. The built-in
@@ -125,12 +146,14 @@ For query parameters and URL-encoded forms, values are strings. Multipart form
 values can also be `File` objects. `Headers` supplies normalized values and
 usually combines repeated header lines into one string before validation.
 
-The array shape makes a scalar schema reject duplicate query parameters or form
-fields rather than validating a different value from the one application code
-might read. To accept both single and repeated values, declare both shapes
-explicitly:
+An array fails a scalar check such as `{ type: 'string' }`. This prevents a
+request with duplicate fields from passing validation on one value while the
+application reads another. To accept both single and repeated values, declare
+both shapes explicitly.
 
 ```ts
+import { validate } from '@cfworker/web';
+
 validate({
   search: {
     properties: {
@@ -148,9 +171,11 @@ validate({
 A custom `RequestParser` continues to receive the original `URLSearchParams` or
 `FormData` input and controls its resulting shape.
 
-[To run this example](/packages/examples/web/index.ts):
+## Run the example
 
-```
+Run the [greeting application](../examples/src/web/index.ts) locally with npm.
+
+```sh
 git clone https://github.com/cfworker/cfworker
 cd cfworker
 npm install

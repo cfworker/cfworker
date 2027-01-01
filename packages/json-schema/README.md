@@ -8,7 +8,7 @@ It supports drafts 4, 7, 2019-09, and 2020-12, includes TypeScript types, and ha
 npm install @cfworker/json-schema
 ```
 
-[Quick start](#quick-start) · [Errors](#reading-errors) · [Cloudflare Workers](#cloudflare-workers) · [TypeScript](#typescript) · [Options](#options) · [References](#schema-references) · [Troubleshooting](#troubleshooting)
+[Quick start](#quick-start) · [Errors](#reading-errors) · [Cloudflare Workers](#cloudflare-workers) · [TypeScript](#typescript) · [Options](#options) · [References](#schema-references) · [Migrating from 4.x](#migrating-from-4x) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
@@ -67,6 +67,8 @@ The first entry names the field on the signup object. The second explains which 
 | `error`            | `String does not match format "email".` | Read the reason for the failure.                 |
 
 Locations use JSON Pointer fragments. For example, `#/users/0/email` points to the first user’s email in a list.
+
+When the rule has a known absolute URI, the error also includes `absoluteKeywordLocation`. If the signup schema uses `$ref` to check an email against a separate schema, `keywordLocation` might be `#/properties/email/$ref/format` and `absoluteKeywordLocation` might be `https://schemas.example/email.json#/format`.
 
 If you omit `email`, the `required` error points to the object that’s missing the field. Here’s the result of `validator.validate({ name: 'Lee' })`.
 
@@ -164,13 +166,11 @@ For a single check, import `validate` from `@cfworker/json-schema` and call `val
 
 ### Choosing a draft
 
-A draft is a version of JSON Schema. It determines which rules apply. For example, draft 2020-12 checks `prefixItems` in arrays and draft 7 ignores it.
+A draft is a version of JSON Schema. A dialect is the set of rules a schema uses. Each supported draft provides a standard dialect. For example, draft 2020-12 checks `prefixItems` in arrays and draft 7 ignores it.
 
 **One validator uses one dialect.** The root schema's `$schema` selects the rules for the entire validator. If the root omits `$schema`, the validator uses `defaultDraft`, which defaults to 2020-12 throughout 5.x.
 
 Embedded schemas and documents registered with `addSchema` can omit `$schema` or declare the same dialect. A conflicting declaration throws during construction or registration, even if no input has reached that schema yet. Registration checks schema positions recognized across all supported drafts. For example, a draft 7 validator rejects a conflicting declaration inside `prefixItems` even though it ignores that keyword when validating an array.
-
-For a custom dialect, register its meta-schema and vocabularies before validation. Use the same URI in all declarations of that dialect. Registration compares resolved custom dialect URIs, even when a canonical URI and a retrieval alias identify the same meta-schema. The meta-schema can itself be written in a standard dialect. The selected vocabulary applies to all schemas the validator evaluates.
 
 ```js
 import { validate } from '@cfworker/json-schema';
@@ -183,6 +183,29 @@ console.log(validate([1], schema).valid); // false
 console.log(validate([1], schema, options).valid); // true
 console.log(validate([1], { ...schema, $schema }, options).valid); // false
 ```
+
+### Custom dialects
+
+A custom dialect selects groups of keywords called vocabularies. Register its meta-schema with `addSchema()` before validating. The meta-schema's `$vocabulary` must require the 2019-09 or 2020-12 core vocabulary. Include the other vocabularies you need. For example, `type` and `minimum` belong to the validation vocabulary.
+
+```js
+import { Validator } from '@cfworker/json-schema';
+
+const dialect = 'https://example.com/dialects/numbers';
+const validator = new Validator({ $schema: dialect, type: 'number', minimum: 0 });
+validator.addSchema({
+  $id: dialect,
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $vocabulary: {
+    'https://json-schema.org/draft/2020-12/vocab/core': true,
+    'https://json-schema.org/draft/2020-12/vocab/validation': true
+  }
+});
+
+console.log(validator.validate(-1).valid); // false
+```
+
+The selected vocabularies apply to every schema the validator evaluates. Use the same dialect URI in each `$schema` declaration, even when a retrieval alias also identifies the meta-schema. The meta-schema itself can declare a standard dialect, as in the example.
 
 ### Checking formats
 
@@ -200,7 +223,7 @@ console.log(text.validate('lee').valid); // true
 console.log(text.validate(42).valid); // false
 ```
 
-Format assertions default to enabled in every standard draft. The standard 2019-09 and 2020-12 dialects specify annotation-only behavior by default. Set `formatAssertions: false` to use that behavior for nested and referenced schemas as well. A custom dialect that explicitly enables the 2020-12 Format-Assertion vocabulary still requires format checks.
+The validator checks known formats by default in every supported draft. The 2019-09 and 2020-12 standards default to treating `format` as an annotation, so a format mismatch alone leaves the input valid. Set `formatAssertions: false` for that behavior throughout the validator, including nested and referenced schemas. A custom dialect that enables the 2020-12 Format-Assertion vocabulary still requires format checks.
 
 ### Custom formats
 
