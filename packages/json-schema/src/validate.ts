@@ -1,20 +1,25 @@
 import { deepCompareStrict } from './deep-compare-strict.js';
-import { dereference } from './dereference.js';
 import { format } from './format.js';
+import { locateErrors, referenceError } from './output.js';
 import { encodePointer } from './pointer.js';
-import { Dialect, dialects, SchemaLookup } from './schema-lookup.js';
+import { absoluteBases, metadata, SchemaLookup } from './schema-lookup.js';
 import {
   InstanceType,
   OutputUnit,
   Schema,
   SchemaDraft,
+  SchemaObject,
   ValidationOptions,
   ValidationResult
 } from './types.js';
 import { ucs2length } from './ucs2-length.js';
-import { resolveDialect, Vocabulary } from './vocabulary.js';
+import { byDraft, resolveDialect, Vocabulary } from './vocabulary.js';
 
-export type Evaluated = Record<string | number, boolean>;
+type Evaluated = Record<string | number, boolean>;
+
+function isArray<T>(value: Schema | readonly T[]): value is readonly T[] {
+  return Array.isArray(value);
+}
 
 function hasOwnProperty(instance: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(instance, key);
@@ -58,90 +63,74 @@ function isMultipleOf(instance: number, divisor: number): boolean {
   );
 }
 
-export function validate(
-  instance: any,
-  schema: Schema | boolean,
-  options?: ValidationOptions,
-  lookup?: Record<string, Schema | boolean>
-): ValidationResult;
-export function validate(
-  instance: any,
-  schema: Schema | boolean,
-  draft?: SchemaDraft,
-  lookup?: Record<string, Schema | boolean>,
-  shortCircuit?: boolean,
-  recursiveAnchor?: Schema | null,
-  instanceLocation?: string,
-  schemaLocation?: string,
-  evaluated?: Evaluated,
-  dynamicScope?: string[] | null
-): ValidationResult;
-export function validate(
-  instance: any,
-  schema: Schema | boolean,
-  draftOrOptions?: SchemaDraft | ValidationOptions,
-  lookup: Record<string, Schema | boolean> = dereference(schema),
-  shortCircuit = true,
-  recursiveAnchor?: Schema | null,
-  instanceLocation?: string,
-  schemaLocation?: string,
-  evaluated?: Evaluated,
-  dynamicScope?: string[] | null
-): ValidationResult {
-  const options = resolveOptions(schema, lookup, draftOrOptions, shortCircuit);
-  return evaluate(
-    instance,
-    schema,
-    options.draft,
-    lookup,
-    options,
-    recursiveAnchor,
-    instanceLocation,
-    schemaLocation,
-    evaluated,
-    dynamicScope
-  );
-}
-
 export interface ResolvedOptions {
-  draft: SchemaDraft | undefined;
-  rootDialect: Dialect | undefined;
+  defaultDraft: SchemaDraft;
   shortCircuit: boolean;
+  formats: typeof format;
   formatVocabulary: Vocabulary.Format | Vocabulary.FormatAssertion;
 }
 
 export function resolveOptions(
-  schema: Schema | boolean,
-  lookup: SchemaLookup,
-  draftOrOptions: SchemaDraft | ValidationOptions | undefined,
-  shortCircuit: boolean
+  options: ValidationOptions = {}
 ): ResolvedOptions {
-  const options =
-    typeof draftOrOptions === 'object' ? draftOrOptions : undefined;
-  const draft =
-    typeof draftOrOptions === 'string' ? draftOrOptions : options?.draft;
-  const declared =
-    typeof schema === 'object' ? lookup[dialects]?.get(schema) : undefined;
-  const rootDialect = typeof declared === 'object' ? declared : undefined;
+  if (
+    !options ||
+    typeof options !== 'object' ||
+    Array.isArray(options) ||
+    'draft' in options
+  ) {
+    throw new TypeError(
+      'Pass { defaultDraft, shortCircuit } instead of a positional draft or { draft }.'
+    );
+  }
+  const {
+    defaultDraft = '2020-12',
+    shortCircuit = true,
+    formatAssertions = true,
+    formats
+  } = options;
+  if (
+    typeof defaultDraft !== 'string' ||
+    !Object.hasOwn(byDraft, defaultDraft)
+  ) {
+    throw new TypeError('Unsupported defaultDraft "' + defaultDraft + '".');
+  }
   return {
-    draft: draft ?? rootDialect?.draft,
-    rootDialect,
-    shortCircuit: options?.shortCircuit ?? shortCircuit,
-    // Custom dialects can require assertions even when optional checks are off.
-    formatVocabulary:
-      options?.formatAssertions === false
-        ? Vocabulary.FormatAssertion
-        : Vocabulary.Format
+    defaultDraft,
+    shortCircuit,
+    formats: formats ? { ...format, ...formats } : format,
+    formatVocabulary: formatAssertions
+      ? Vocabulary.Format
+      : Vocabulary.FormatAssertion
   };
+}
+
+function unresolvedReference(
+  keyword: '$ref' | '$dynamicRef',
+  reference: string,
+  uri: string,
+  lookup: SchemaLookup,
+  base?: URL
+): Error {
+  let message = 'Unresolved ' + keyword + ' "' + reference + '".';
+  const root = base && lookup[base.href];
+  if (
+    reference !== uri &&
+    typeof root === 'object' &&
+    lookup[absoluteBases]?.has(root)
+  ) {
+    message += '  Absolute URI "' + uri + '".';
+  }
+  return new Error(message);
 }
 
 export function evaluate(
   instance: any,
-  schema: Schema | boolean,
-  draft: SchemaDraft | undefined,
-  lookup: Record<string, Schema | boolean>,
+  schema: Schema,
+  draft: SchemaDraft,
+  lookup: SchemaLookup,
   options: ResolvedOptions,
-  recursiveAnchor: Schema | null = null,
+  recursiveAnchor: SchemaObject | null = null,
   instanceLocation = '#',
   schemaLocation = '#',
   evaluated: Evaluated = Object.create(null),
@@ -158,7 +147,11 @@ export function evaluate(
         {
           instanceLocation,
           keyword: 'false',
-          keywordLocation: instanceLocation,
+          // Retain the schema path until locateErrors has used it.
+          keywordLocation:
+            lookup[absoluteBases] && schemaLocation !== '#'
+              ? schemaLocation
+              : instanceLocation,
           error: 'False boolean schema.'
         }
       ]
@@ -191,13 +184,14 @@ export function evaluate(
 
   // A reference can enter a resource at any JSON Pointer. Only change the
   // draft in this call so siblings of the reference keep the caller's draft.
-  const dialect = resolveDialect(schema, draft, lookup, options);
+  const info = lookup[metadata]?.get(schema);
+  const dialect = resolveDialect(info?.dialect, draft, lookup);
   draft = dialect.draft;
   const active = dialect.vocabularies;
   const pre2019 = draft === '4' || draft === '7';
   const dynamic = dynamicScope !== null && draft === '2020-12';
-  const { $ref, __absolute_ref__, __absolute_recursive_ref__ } = schema;
-  const recursive = draft && draft !== '2019-09' ? undefined : schema;
+  const { $ref } = schema;
+  const recursive = draft !== '2019-09' ? undefined : schema;
   const $recursiveRef = recursive?.$recursiveRef;
   const $recursiveAnchor = recursive?.$recursiveAnchor;
 
@@ -215,12 +209,12 @@ export function evaluate(
   const $const = draft === '4' ? undefined : validation?.const;
   const $enum = validation?.enum;
 
-  const { shortCircuit, formatVocabulary } = options;
+  const { shortCircuit, formatVocabulary, formats } = options;
   const $format = active & formatVocabulary ? schema.format : undefined;
   if (
     $format !== undefined &&
     active & Vocabulary.FormatAssertion &&
-    !Object.hasOwn(format, $format)
+    !Object.hasOwn(formats, $format)
   ) {
     throw new Error(`Unknown format "${$format}".`);
   }
@@ -229,10 +223,8 @@ export function evaluate(
 
   // Track the schema resources on this validation path, outermost first.
   let enteredResource = false;
-  if (dynamic && schema.__absolute_uri__ !== undefined) {
-    const uri = schema.__absolute_uri__;
-    const hash = uri.indexOf('#');
-    const resource = hash === -1 ? uri : uri.slice(0, hash);
+  if (dynamic && info) {
+    const resource = info.base.href;
     if (dynamicScope[dynamicScope.length - 1] !== resource) {
       dynamicScope.push(resource);
       enteredResource = true;
@@ -246,17 +238,22 @@ export function evaluate(
   if ($recursiveRef === '#') {
     // Resolves like $ref, unless the target has "$recursiveAnchor": true. Then
     // the outermost schema with a $recursiveAnchor replaces it.
-    let refSchema = lookup[__absolute_recursive_ref__!] as Schema | undefined;
+    const uri = info?.recursiveRef ?? $recursiveRef;
+    let refSchema = lookup[uri];
     if (
       recursiveAnchor !== null &&
-      (refSchema === undefined || refSchema.$recursiveAnchor === true)
+      (refSchema === undefined ||
+        (typeof refSchema === 'object' && refSchema.$recursiveAnchor === true))
     ) {
       refSchema = recursiveAnchor;
+    }
+    if (refSchema === undefined) {
+      throw new Error('Unresolved $recursiveRef "' + uri + '".');
     }
     const keywordLocation = `${schemaLocation}/$recursiveRef`;
     const result = evaluate(
       instance,
-      refSchema!,
+      refSchema,
       draft,
       lookup,
       options,
@@ -268,12 +265,15 @@ export function evaluate(
     );
     if (!result.valid) {
       errors.push(
-        {
-          instanceLocation,
-          keyword: '$recursiveRef',
+        referenceError(
+          '$recursiveRef',
           keywordLocation,
-          error: 'A subschema had errors.'
-        },
+          instanceLocation,
+          refSchema,
+          uri,
+          lookup,
+          result.errors
+        ),
         ...result.errors
       );
     }
@@ -282,19 +282,17 @@ export function evaluate(
   const subEvaluateds: Evaluated[] = [];
 
   if (dynamic && schema.$dynamicRef !== undefined) {
-    const { $dynamicRef, __absolute_dynamic_ref__ } = schema;
-    const uri = __absolute_dynamic_ref__ || $dynamicRef;
+    const { $dynamicRef } = schema;
+    const uri = info?.dynamicRef ?? $dynamicRef;
     let refSchema = lookup[uri];
     if (refSchema === undefined) {
-      let message = `Unresolved $dynamicRef "${$dynamicRef}".`;
-      if (
-        __absolute_dynamic_ref__ &&
-        __absolute_dynamic_ref__ !== $dynamicRef
-      ) {
-        message += `  Absolute URI "${__absolute_dynamic_ref__}".`;
-      }
-      message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
-      throw new Error(message);
+      throw unresolvedReference(
+        '$dynamicRef',
+        $dynamicRef,
+        uri,
+        lookup,
+        info?.base
+      );
     }
     // When the reference first resolves to a $dynamicAnchor, the outermost
     // schema resource in the dynamic scope that declares the same
@@ -339,27 +337,25 @@ export function evaluate(
       if (subEvaluated !== evaluated) subEvaluateds.push(subEvaluated);
     } else {
       errors.push(
-        {
-          instanceLocation,
-          keyword: '$dynamicRef',
+        referenceError(
+          '$dynamicRef',
           keywordLocation,
-          error: 'A subschema had errors.'
-        },
+          instanceLocation,
+          refSchema,
+          uri,
+          lookup,
+          result.errors
+        ),
         ...result.errors
       );
     }
   }
 
   if ($ref !== undefined) {
-    const uri = __absolute_ref__ || $ref;
+    const uri = info?.ref ?? $ref;
     const refSchema = lookup[uri];
     if (refSchema === undefined) {
-      let message = `Unresolved $ref "${$ref}".`;
-      if (__absolute_ref__ && __absolute_ref__ !== $ref) {
-        message += `  Absolute URI "${__absolute_ref__}".`;
-      }
-      message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
-      throw new Error(message);
+      throw unresolvedReference('$ref', $ref, uri, lookup, info?.base);
     }
     const keywordLocation = `${schemaLocation}/$ref`;
     const result = evaluate(
@@ -376,12 +372,15 @@ export function evaluate(
     );
     if (!result.valid) {
       errors.push(
-        {
-          instanceLocation,
-          keyword: '$ref',
+        referenceError(
+          '$ref',
           keywordLocation,
-          error: 'A subschema had errors.'
-        },
+          instanceLocation,
+          refSchema,
+          uri,
+          lookup,
+          result.errors
+        ),
         ...result.errors
       );
     }
@@ -824,8 +823,8 @@ export function evaluate(
       const keywordLocation = `${schemaLocation}/dependencies`;
       for (const key in $dependencies) {
         if (hasOwnProperty(instance, key)) {
-          const propsOrSchema = $dependencies[key] as Schema | string[];
-          if (Array.isArray(propsOrSchema)) {
+          const propsOrSchema = $dependencies[key]!;
+          if (isArray(propsOrSchema)) {
             for (const dependantKey of propsOrSchema) {
               if (!hasOwnProperty(instance, dependantKey)) {
                 errors.push({
@@ -1092,7 +1091,7 @@ export function evaluate(
 
     if ($items !== undefined) {
       const keywordLocation = `${schemaLocation}/items`;
-      if (Array.isArray($items)) {
+      if (isArray($items)) {
         const length2 = Math.min($items.length, length);
         for (; i < length2; i++) {
           const result = evaluate(
@@ -1426,8 +1425,8 @@ export function evaluate(
     }
     if (
       $format !== undefined &&
-      format[$format] &&
-      !format[$format](instance)
+      Object.hasOwn(formats, $format) &&
+      !formats[$format]!(instance)
     ) {
       errors.push({
         instanceLocation,
@@ -1440,6 +1439,14 @@ export function evaluate(
 
   if (enteredResource && dynamicScope !== null) {
     dynamicScope.pop();
+  }
+
+  if (
+    errors.length &&
+    lookup[absoluteBases] &&
+    (schemaLocation === '#' || schema.$id || schema.id)
+  ) {
+    locateErrors(errors, schemaLocation, lookup, schema);
   }
 
   return { valid: errors.length === 0, errors };

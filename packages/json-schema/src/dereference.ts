@@ -1,7 +1,10 @@
 import { encodePointer } from './pointer.js';
 import {
+  absoluteBases,
   Dialect,
-  dialects,
+  metadata,
+  customKeywords,
+  SchemaInfo,
   hasDynamicRef,
   retrievalAliases,
   SchemaLookup
@@ -12,6 +15,7 @@ import { standardDialects } from './vocabulary.js';
 const uriFragmentCharacter = /^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$/;
 const uriPercentEncoding = /^%[0-9A-Fa-f]{2}$/;
 const uriUnreservedCharacter = /^[A-Za-z0-9._~-]$/;
+const absoluteURI = /^[a-z][a-z0-9+.-]*:/i;
 
 /**
  * Normalizes a URI fragment for comparison as described by RFC 3986.
@@ -52,7 +56,7 @@ function normalizeURIFragment(fragment: string): string {
 // surrogate only when it is not part of a pair.
 const loneSurrogate = /[\ud800-\udfff]/gu;
 
-function resolveURI(reference: string, baseURI: URL): URL {
+export function resolveURI(reference: string, baseURI: URL): URL {
   // URL replaces a lone surrogate with U+FFFD. Encode it first as
   // encodePointer does, so a reference can name a property with such a name.
   const url = new URL(
@@ -74,7 +78,7 @@ function indexDialect(uri: string, baseURI: URL): Dialect | string {
   return standardDialects.get(resolved) ?? resolved;
 }
 
-export const schemaKeyword: Record<string, boolean> = {
+const schemaKeyword: Record<string, boolean> = {
   additionalItems: true,
   unevaluatedItems: true,
   items: true,
@@ -89,7 +93,7 @@ export const schemaKeyword: Record<string, boolean> = {
   else: true
 };
 
-export const schemaArrayKeyword: Record<string, boolean> = {
+const schemaArrayKeyword: Record<string, boolean> = {
   prefixItems: true,
   items: true,
   allOf: true,
@@ -97,7 +101,7 @@ export const schemaArrayKeyword: Record<string, boolean> = {
   oneOf: true
 };
 
-export const schemaMapKeyword: Record<string, boolean> = {
+const schemaMapKeyword: Record<string, boolean> = {
   $defs: true,
   definitions: true,
   properties: true,
@@ -106,7 +110,7 @@ export const schemaMapKeyword: Record<string, boolean> = {
   dependentSchemas: true
 };
 
-export const ignoredKeyword: Record<string, boolean> = {
+const ignoredKeyword: Record<string, boolean> = {
   id: true,
   $id: true,
   $ref: true,
@@ -143,7 +147,7 @@ export const ignoredKeyword: Record<string, boolean> = {
  * https://json-schema.org/draft/2019-09/json-schema-core.html#initial-base
  * https://tools.ietf.org/html/rfc3986#section-5.1
  */
-export let initialBaseURI: URL =
+export const initialBaseURI: URL =
   // @ts-ignore
   typeof self !== 'undefined' &&
   self.location &&
@@ -153,12 +157,12 @@ export let initialBaseURI: URL =
     : new URL('https://github.com/cfworker');
 
 export function dereference(
-  schema: Schema | boolean,
-  lookup: Record<string, Schema | boolean> = Object.create(null),
+  schema: Schema,
+  lookup: SchemaLookup = Object.create(null),
   baseURI: URL = initialBaseURI,
   basePointer = '',
   registerIdentifiers = true
-): Record<string, Schema | boolean> {
+): SchemaLookup {
   // Only collect the keys of the document being retrieved. Embedded
   // resources contribute pointers here but have their own identifiers.
   const retrievalURI =
@@ -173,6 +177,7 @@ export function dereference(
     schema,
     lookup,
     baseURI,
+    baseURI !== initialBaseURI,
     basePointer,
     registerIdentifiers,
     keys
@@ -203,7 +208,7 @@ function registerAliases(
     // Alias ownership is local to this lookup, even when lookups are spread.
     Object.defineProperty(lookup, retrievalAliases, { value: aliases });
   }
-  const added = new Map<string, Schema | boolean>();
+  const added = new Map<string, Schema>();
   const prefix = canonicalURI + '#';
   for (const key of keys) {
     if (key !== canonicalURI && !key.startsWith(prefix)) continue;
@@ -218,9 +223,10 @@ function registerAliases(
 }
 
 function indexSchema(
-  schema: Schema | boolean,
+  schema: Schema,
   lookup: SchemaLookup,
   baseURI: URL,
+  hasAbsoluteBase: boolean,
   basePointer: string,
   registerIdentifiers: boolean,
   keys?: string[],
@@ -228,7 +234,7 @@ function indexSchema(
 ): string | undefined {
   let canonicalURI: string | undefined;
   if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
-    const id: string = schema.$id || schema['id'];
+    const id = schema.$id || schema.id;
     if (id && registerIdentifiers) {
       const url = resolveURI(id, baseURI);
       if (url.hash.length > 1) {
@@ -237,11 +243,21 @@ function indexSchema(
       } else {
         url.hash = ''; // normalize hash https://url.spec.whatwg.org/#dom-url-hash
         if (basePointer === '') {
+          hasAbsoluteBase ||= absoluteURI.test(id);
           baseURI = url;
           canonicalURI = url.href;
         } else {
           // An embedded schema resource: index it under its own base URI.
-          indexSchema(schema, lookup, baseURI, '', true, undefined, dialect);
+          indexSchema(
+            schema,
+            lookup,
+            baseURI,
+            hasAbsoluteBase,
+            '',
+            true,
+            undefined,
+            dialect
+          );
           // Then only add its JSON pointer URIs below the enclosing resource.
           // Its anchors and ids were resolved against its own base above;
           // resolving them again against the enclosing base would point the
@@ -268,64 +284,56 @@ function indexSchema(
       aliases.delete(schemaURI);
     }
   }
-  if (lookup[schemaURI] !== undefined && lookup[schemaURI] !== schema) {
+  const existing = lookup[schemaURI];
+  if (existing !== undefined && existing !== schema) {
+    // The implicit document base is an implementation detail. Reporting it
+    // as a duplicate user-supplied ID makes the collision hard to diagnose.
+    if (
+      schemaURI === initialBaseURI.href &&
+      (!hasAbsoluteBase ||
+        !lookup[absoluteBases]?.has(
+          typeof existing === 'object' ? existing : schemaURI
+        ))
+    ) {
+      throw new Error(
+        'Duplicate schema URI at the implicit base. Supply a distinct retrievalURI for the anonymous schema.'
+      );
+    }
     throw new Error(`Duplicate schema URI "${schemaURI}".`);
   }
   lookup[schemaURI] = schema;
   keys?.push(schemaURI);
 
-  if (schema === true || schema === false) {
-    return;
+  // Only report locations rooted at a real ID or retrieval URI. Boolean
+  // schemas have a location too, even though they have no object identity.
+  if (basePointer === '' && hasAbsoluteBase) {
+    (lookup[absoluteBases] ??= new Set()).add(
+      typeof schema === 'object' ? schema : schemaURI
+    );
   }
+  if (typeof schema === 'boolean') return;
 
   // Each resource inherits its enclosing dialect unless it declares its
   // own. Keep custom URIs since the meta-schema may be added later.
   if (basePointer === '' && schema.$schema) {
-    // Subschemas share a declaration. A separate resource declaring the same
-    // draft needs its own identity so a root override stops at its boundary.
-    const declared = indexDialect(schema.$schema, baseURI);
-    dialect = typeof declared === 'string' ? declared : { ...declared };
+    dialect = indexDialect(schema.$schema, baseURI);
   }
-  if (dialect) {
-    (lookup[dialects] ??= new WeakMap()).set(schema, dialect);
-  }
-
-  // set the schema's absolute URI.
-  if (schema.__absolute_uri__ === undefined) {
-    Object.defineProperty(schema, '__absolute_uri__', {
-      enumerable: false,
-      value: schemaURI
-    });
-  }
-
-  // if a $ref is found, resolve it's absolute URI.
-  if (schema.$ref && schema.__absolute_ref__ === undefined) {
-    const url = resolveURI(schema.$ref, baseURI);
-    Object.defineProperty(schema, '__absolute_ref__', {
-      enumerable: false,
-      value: url.href
-    });
-  }
-
-  // if a $recursiveRef is found, resolve it's absolute URI.
-  if (schema.$recursiveRef && schema.__absolute_recursive_ref__ === undefined) {
-    const url = resolveURI(schema.$recursiveRef, baseURI);
-    Object.defineProperty(schema, '__absolute_recursive_ref__', {
-      enumerable: false,
-      value: url.href
-    });
-  }
-
-  if (typeof schema.$dynamicRef === 'string') {
-    // A previously indexed schema can be registered in a fresh lookup.
-    lookup[hasDynamicRef] = true;
-    if (schema.__absolute_dynamic_ref__ === undefined) {
-      const url = resolveURI(schema.$dynamicRef, baseURI);
-      Object.defineProperty(schema, '__absolute_dynamic_ref__', {
-        enumerable: false,
-        value: url.href
-      });
+  // Embedded resources are indexed a second time under their enclosing
+  // JSON Pointer. Keep the context established at the canonical URI.
+  const index = (lookup[metadata] ??= new WeakMap());
+  if (!index.has(schema)) {
+    const info: SchemaInfo = { uri: schemaURI, base: baseURI, dialect };
+    if (typeof schema.$ref === 'string') {
+      info.ref = resolveURI(schema.$ref, baseURI).href;
     }
+    if (schema.$recursiveRef) {
+      info.recursiveRef = resolveURI(schema.$recursiveRef, baseURI).href;
+    }
+    if (typeof schema.$dynamicRef === 'string') {
+      lookup[hasDynamicRef] = true;
+      info.dynamicRef = resolveURI(schema.$dynamicRef, baseURI).href;
+    }
+    index.set(schema, info);
   }
 
   // if an $anchor is found, compute it's URI and add it to the mapping.
@@ -345,19 +353,21 @@ function indexSchema(
 
   // process subschemas.
   for (let key in schema) {
-    if (ignoredKeyword[key]) {
+    if (ignoredKeyword[key] === true) {
       continue;
     }
     const keyBase = `${basePointer}/${encodePointer(key)}`;
     const subSchema = schema[key];
+    const kind = lookup[customKeywords]?.[key];
     if (Array.isArray(subSchema)) {
-      if (schemaArrayKeyword[key]) {
+      if (schemaArrayKeyword[key] === true || kind === 'array') {
         const length = subSchema.length;
         for (let i = 0; i < length; i++) {
           indexSchema(
             subSchema[i],
             lookup,
             baseURI,
+            hasAbsoluteBase,
             `${keyBase}/${i}`,
             registerIdentifiers,
             keys,
@@ -365,12 +375,15 @@ function indexSchema(
           );
         }
       }
-    } else if (schemaMapKeyword[key]) {
-      for (let subKey in subSchema) {
+    } else if (schemaMapKeyword[key] === true || kind === 'map') {
+      if (!subSchema || typeof subSchema !== 'object') continue;
+      const entries = subSchema as Record<string, Schema>;
+      for (const subKey in entries) {
         indexSchema(
-          subSchema[subKey],
+          entries[subKey]!,
           lookup,
           baseURI,
+          hasAbsoluteBase,
           `${keyBase}/${encodePointer(subKey)}`,
           registerIdentifiers,
           keys,
@@ -381,11 +394,13 @@ function indexSchema(
       // Keep JSON Pointer targets under unknown keywords, but don't let
       // identifiers or anchors anywhere inside them enter the lookup.
       indexSchema(
-        subSchema,
+        subSchema as Schema,
         lookup,
         baseURI,
+        hasAbsoluteBase,
         keyBase,
-        registerIdentifiers && schemaKeyword[key] === true,
+        registerIdentifiers &&
+          (schemaKeyword[key] === true || kind === 'schema'),
         keys,
         dialect
       );

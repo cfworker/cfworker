@@ -1,9 +1,4 @@
-import {
-  dereference,
-  OutputUnit,
-  Schema,
-  validate as schemaValidate
-} from '@cfworker/json-schema';
+import { type OutputUnit, type Schema, Validator } from '@cfworker/json-schema';
 import { HttpError } from './http-error.js';
 import { Middleware } from './middleware.js';
 import { parseEntries } from './parse-entries.js';
@@ -19,8 +14,6 @@ export type RequestPart = keyof RequestSchemas;
 
 export type RequestParser = (data: URLSearchParams | FormData) => any;
 
-const draft = '2019-09';
-
 const hasBody: Record<string, true> = {
   POST: true,
   PUT: true,
@@ -31,39 +24,35 @@ const hasBody: Record<string, true> = {
 function middlewareFactory(
   schemas: RequestSchemas,
   parser: RequestParser = parseEntries,
-  lookup: Record<string, Schema | boolean> = Object.create(null)
+  lookup: Record<string, Schema> = Object.create(null)
 ): Middleware {
-  const {
-    headers: $headers,
-    search: $search,
-    params: $params,
-    body: $body
-  } = schemas;
+  function prepare(part: RequestPart) {
+    const schema = schemas[part];
+    if (schema === undefined) return;
+    const validator = new Validator(schema, { defaultDraft: '2019-09' });
+    for (const [retrievalURI, external] of Object.entries(lookup)) {
+      validator.addSchema(external, { retrievalURI });
+    }
+    return (instance: unknown) =>
+      validateRequestPart(part, instance, schema, validator);
+  }
 
-  if ($headers) {
-    dereference($headers, { ...lookup });
-  }
-  if ($search) {
-    dereference($search, { ...lookup });
-  }
-  if ($params) {
-    dereference($params, { ...lookup });
-  }
-  if ($body) {
-    dereference($body, { ...lookup });
-  }
+  const $headers = prepare('headers');
+  const $search = prepare('search');
+  const $params = prepare('params');
+  const $body = prepare('body');
 
   return async ({ req }, next) => {
     if ($params) {
-      validateRequestPart('params', req.params, $params, lookup);
+      $params(req.params);
     }
     if ($headers) {
       const headers = parseEntries(req.headers);
-      validateRequestPart('headers', headers, $headers, lookup);
+      $headers(headers);
     }
     if ($search) {
       const search = parser(req.url.searchParams);
-      validateRequestPart('search', search, $search, lookup);
+      $search(search);
     }
     if ($body && hasBody[req.method]) {
       let body: any;
@@ -78,7 +67,7 @@ function middlewareFactory(
       } else {
         body = await req.body.json();
       }
-      validateRequestPart('body', body, $body, lookup);
+      $body(body);
     }
     await next();
   };
@@ -101,11 +90,11 @@ export interface RequestValidationErrorBody {
 
 function validateRequestPart(
   part: RequestPart,
-  instance: any,
+  instance: unknown,
   schema: Schema,
-  lookup: Record<string, boolean | Schema>
+  validator: Validator
 ) {
-  const result = schemaValidate(instance, schema, draft, lookup);
+  const result = validator.validate(instance);
   if (result.valid) {
     return;
   }

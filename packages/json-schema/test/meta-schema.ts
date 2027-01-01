@@ -1,4 +1,4 @@
-import type { Schema } from '../src/index.js';
+import type { SchemaObject } from '../src/index.js';
 import draft4 from './meta-schemas/draft-04/schema.json';
 import draft7 from './meta-schemas/draft-07/schema.json';
 import draft2019 from './meta-schemas/draft/2019-09/schema.json';
@@ -35,4 +35,4 @@ export const metaSchemas = [
   formatAnnotation2020,
   content2020,
   unevaluated2020
-] as Schema[];
+] as SchemaObject[];

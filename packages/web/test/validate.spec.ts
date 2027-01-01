@@ -61,6 +61,33 @@ describe('validate', () => {
     }
   });
 
+  it('shares an external schema across independently indexed request parts', async () => {
+    const uri = 'https://example.org/input';
+    const middleware = validate(
+      {
+        params: { $ref: uri },
+        search: { $ref: uri }
+      },
+      undefined,
+      { [uri]: { required: ['id'] } }
+    );
+    for (const query of ['?id=42', '']) {
+      const request = new Request('https://example.org/' + query);
+      const context = new Context(request, {}, { waitUntil() {} });
+      context.req.params['id'] = '42';
+      let invoked = false;
+      try {
+        await middleware(context, async () => {
+          invoked = true;
+        });
+      } catch (err) {
+        expect(err).to.be.instanceOf(HttpError);
+        expect((err as HttpError).status).to.equal(400);
+      }
+      expect(invoked).to.equal(Boolean(query));
+    }
+  });
+
   it('validates request', async () => {
     const request = new Request('https://a.b/items/899934?category=recent', {
       method: 'POST',

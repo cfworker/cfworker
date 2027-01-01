@@ -1,24 +1,30 @@
 export type SchemaDraft = '4' | '7' | '2019-09' | '2020-12';
 
-export interface ValidationOptions {
-  /** Override the draft declared by the root schema's $schema. */
-  draft?: SchemaDraft;
-  /** Stop at the first error where possible. Defaults to true. */
-  shortCircuit?: boolean;
-  /** Check known formats by default. A format-assertion vocabulary still applies. */
-  formatAssertions?: boolean;
+export interface AddSchemaOptions {
+  /** Location of the document, before resolving its own identifier. */
+  retrievalURI?: string;
 }
 
-export const enum OutputFormat {
-  Flag = 1 << 0,
-  Basic = 1 << 1,
-  Detailed = 1 << 2
+export interface ValidationOptions extends AddSchemaOptions {
+  /** Draft for schemas without a declaration. Defaults to 2020-12. */
+  defaultDraft?: SchemaDraft;
+  /** Stop at the first error where possible. Defaults to true. */
+  shortCircuit?: boolean;
+  /** Check known formats by default. Required format assertions always apply. */
+  formatAssertions?: boolean;
+  /** Custom string formats local to this validator. */
+  formats?: Readonly<Record<string, (value: string) => boolean>>;
+  /** Tell the reference resolver where custom keywords contain subschemas. */
+  schemaKeywords?: Readonly<Record<string, 'schema' | 'array' | 'map'>>;
 }
 
 export type InstanceType =
   'array' | 'boolean' | 'integer' | 'null' | 'number' | 'object' | 'string';
 
-export interface Schema {
+export type Schema = boolean | SchemaObject;
+
+export interface SchemaObject {
+  id?: string;
   $id?: string;
   $anchor?: string;
   $recursiveAnchor?: boolean;
@@ -28,39 +34,40 @@ export interface Schema {
   $dynamicAnchor?: string;
   $schema?: string;
   $comment?: string;
-  $defs?: any;
+  $defs?: Record<string, Schema>;
+  definitions?: Record<string, Schema>;
   $vocabulary?: Record<string, boolean>;
 
-  type?: InstanceType | InstanceType[];
-  const?: any;
-  enum?: any[];
-  required?: string[];
+  type?: InstanceType | readonly InstanceType[];
+  const?: unknown;
+  enum?: readonly unknown[];
+  required?: readonly string[];
   not?: Schema;
-  anyOf?: Schema[];
-  allOf?: Schema[];
-  oneOf?: Schema[];
+  anyOf?: readonly Schema[];
+  allOf?: readonly Schema[];
+  oneOf?: readonly Schema[];
   if?: Schema;
   then?: Schema;
   else?: Schema;
 
   format?: string;
 
-  properties?: Record<string | number, Schema | boolean>;
-  patternProperties?: Record<string, Schema | boolean>;
-  additionalProperties?: Schema | boolean;
-  unevaluatedProperties?: Schema | boolean;
+  properties?: Record<string | number, Schema>;
+  patternProperties?: Record<string, Schema>;
+  additionalProperties?: Schema;
+  unevaluatedProperties?: Schema;
   minProperties?: number;
   maxProperties?: number;
   propertyNames?: Schema;
-  dependentRequired?: Record<string, string[]>;
+  dependentRequired?: Record<string, readonly string[]>;
   dependentSchemas?: Record<string, Schema>;
-  dependencies?: Record<string, Schema | string[]>;
+  dependencies?: Record<string, Schema | readonly string[]>;
 
-  prefixItems?: Array<Schema | boolean>;
-  items?: Schema | boolean | Array<Schema | boolean>;
-  additionalItems?: Schema | boolean;
-  unevaluatedItems?: Schema | boolean;
-  contains?: Schema | boolean;
+  prefixItems?: readonly Schema[];
+  items?: Schema | readonly Schema[];
+  additionalItems?: Schema;
+  unevaluatedItems?: Schema;
+  contains?: Schema;
   minContains?: number;
   maxContains?: number;
   minItems?: number;
@@ -77,17 +84,14 @@ export interface Schema {
   maxLength?: number;
   pattern?: string;
 
-  __absolute_ref__?: string;
-  __absolute_recursive_ref__?: string;
-  __absolute_dynamic_ref__?: string;
-  __absolute_uri__?: string;
-
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface OutputUnit {
   keyword: string;
   keywordLocation: string;
+  /** Canonical location of the keyword after resolving references, when known. */
+  absoluteKeywordLocation?: string;
   instanceLocation: string;
   error: string;
 }

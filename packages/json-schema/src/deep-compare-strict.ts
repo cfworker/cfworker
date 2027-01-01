@@ -1,14 +1,10 @@
-export function deepCompareStrict(a: any, b: any): boolean {
+export function deepCompareStrict(a: unknown, b: unknown): boolean {
   const typeofa = typeof a;
   if (typeofa !== typeof b) {
     return false;
   }
-  const aIsArray = Array.isArray(a);
-  const bIsArray = Array.isArray(b);
-  if (aIsArray !== bIsArray) {
-    return false;
-  }
-  if (aIsArray) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b)) return false;
     const length = a.length;
     if (length !== b.length) {
       return false;
@@ -24,8 +20,10 @@ export function deepCompareStrict(a: any, b: any): boolean {
     if (!a || !b) {
       return a === b;
     }
-    const aKeys = Object.keys(a);
-    const bKeys = Object.keys(b);
+    const left = a as Record<string, unknown>;
+    const right = b as Record<string, unknown>;
+    const aKeys = Object.keys(left);
+    const bKeys = Object.keys(right);
     const length = aKeys.length;
     if (length !== bKeys.length) {
       return false;
@@ -34,7 +32,7 @@ export function deepCompareStrict(a: any, b: any): boolean {
       if (!Object.prototype.hasOwnProperty.call(b, k)) {
         return false;
       }
-      if (!deepCompareStrict(a[k], b[k])) {
+      if (!deepCompareStrict(left[k], right[k])) {
         return false;
       }
     }

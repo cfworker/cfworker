@@ -137,7 +137,7 @@ import {
 } from '@cfworker/json-schema';
 
 const emailSchema = { type: 'string', format: 'email' } satisfies Schema;
-const options: ValidationOptions = { draft: '2020-12' };
+const options: ValidationOptions = { defaultDraft: '2020-12' };
 const validator = new Validator(emailSchema, options);
 
 export function checkEmail(value: unknown) {
@@ -151,11 +151,14 @@ export function checkEmail(value: unknown) {
 
 Pass any combination of these settings as the second argument to `new Validator(schema, options)`.
 
-| Option             | Default | Effect                                                                                         |
-| ------------------ | ------- | ---------------------------------------------------------------------------------------------- |
-| `draft`            | Unset   | Choose the root draft with `'4'`, `'7'`, `'2019-09'`, or `'2020-12'`.                          |
-| `shortCircuit`     | `true`  | Stop early where possible. Set to `false` to collect errors across properties and array items. |
-| `formatAssertions` | `true`  | Check known string formats. Set to `false` to treat `format` as an annotation.                 |
+| Option | Default | Effect |
+| --- | --- | --- |
+| `defaultDraft` | `'2020-12'` | Use `'4'`, `'7'`, `'2019-09'` or `'2020-12'` when a document has no `$schema`. |
+| `shortCircuit` | `true` | Stop early where possible. Set to `false` to collect errors across properties and array items. |
+| `formatAssertions` | `true` | Check known formats. Set to `false` to skip optional checks. |
+| `retrievalURI` | Unset | Supply the initial base URI of this document. |
+| `formats` | Unset | Register custom string format checks on this validator. |
+| `schemaKeywords` | Unset | Identify custom keywords that contain schemas. |
 
 For a single check, import `validate` from `@cfworker/json-schema` and call `validate(value, schema)`. You can pass the same options as a third argument.
 
@@ -163,18 +166,18 @@ For a single check, import `validate` from `@cfworker/json-schema` and call `val
 
 A draft is a version of JSON Schema. It determines which rules apply. For example, draft 2020-12 checks `prefixItems` in arrays and draft 7 ignores it.
 
-An explicit draft overrides the root schema’s `$schema` in both `Validator` and `validate`. You can pass it by name (`{ draft: '7' }`) or by position (`'7'`). If you omit the draft, the validator uses a supported `$schema`. With neither setting, it applies a mix of keywords from several drafts.
+The document’s `$schema` selects its dialect. The fallback is pinned to 2020-12 throughout 5.x. An embedded resource inherits its enclosing dialect unless it declares one. A reference to an external document without `$schema` carries the referencing draft. A declared dialect must be supported or registered with its meta-schema and vocabularies before validation.
 
 ```js
 import { validate } from '@cfworker/json-schema';
 
-const schema = {
-  $schema: 'https://json-schema.org/draft/2020-12/schema',
-  prefixItems: [false]
-};
+const schema = { prefixItems: [false] };
+const options = { defaultDraft: '7' };
+const $schema = 'https://json-schema.org/draft/2020-12/schema';
 
 console.log(validate([1], schema).valid); // false
-console.log(validate([1], schema, { draft: '7' }).valid); // true
+console.log(validate([1], schema, options).valid); // true
+console.log(validate([1], { ...schema, $schema }, options).valid); // false
 ```
 
 ### Checking formats
@@ -193,23 +196,24 @@ console.log(text.validate('lee').valid); // true
 console.log(text.validate(42).valid); // false
 ```
 
-The setting also applies to nested and referenced schemas. A custom dialect that explicitly enables the 2020-12 Format-Assertion vocabulary still requires format checks.
+Format assertions default to enabled in every standard draft. The standard 2019-09 and 2020-12 dialects specify annotation-only behavior by default. Set `formatAssertions: false` to use that behavior for nested and referenced schemas as well. A custom dialect that explicitly enables the 2020-12 Format-Assertion vocabulary still requires format checks.
 
 ### Custom formats
 
-To define a format, register a function that takes a string and returns a boolean. Do this once at startup because the `format` object is shared by all validators using the same module.
+Pass a map of format names to string predicates. Other validators keep their own settings.
 
 ```js
-import { Validator, format } from '@cfworker/json-schema';
+import { Validator } from '@cfworker/json-schema';
 
-format['invite-code'] = value => /^[A-Z]{4}-[0-9]{4}$/.test(value);
-
-const validator = new Validator({ type: 'string', format: 'invite-code' });
+const validator = new Validator(
+  { type: 'string', format: 'invite-code' },
+  { formats: { 'invite-code': value => /^[A-Z]{4}-[0-9]{4}$/.test(value) } }
+);
 console.log(validator.validate('JOIN-1234').valid); // true
 console.log(validator.validate('JOIN-42').valid); // false
 ```
 
-Use `Object.keys(format)` to see all available names, including built-ins such as `date-time`, `email`, `idn-email`, `ipv4`, `uri`, and `uuid`.
+To index identifiers under a custom keyword, use `{ schemaKeywords: { 'x-rule': 'schema' } }`. The supported shapes are `'schema'`, `'array'` and `'map'`. This option controls reference discovery only.
 
 ## Schema references
 
@@ -258,9 +262,50 @@ console.log(validator.validate({ email: 'lee@example.com' }).valid); // true
 console.log(validator.validate({ email: 'lee' }).valid); // false
 ```
 
-The signup schema’s `$id` supplies the base URI for `email.json`. If an external schema has no `$id`, pass its URI as the second argument to `validator.addSchema(schema, uri)`.
+The signup schema’s `$id` supplies the base URI for `email.json`. A separately registered document can also have a retrieval URI. Pass an absolute URI without a fragment. It identifies where the document came from.
 
-A referenced resource can declare its own draft with `$schema`, even when you override the root draft. Otherwise it inherits the draft of the schema that references it.
+```js
+import { Validator } from '@cfworker/json-schema';
+
+const retrievalURI = 'https://cdn.example/user';
+const users = new Validator({ $ref: retrievalURI });
+users.addSchema(
+  {
+    $id: 'https://schemas.example/user.json',
+    properties: { name: { $ref: 'name.json' } }
+  },
+  { retrievalURI }
+);
+users.addSchema({ $id: 'https://schemas.example/name.json', type: 'string' });
+
+console.log(users.validate({ name: 42 }).valid); // false
+console.log(users.validateAt('Lee', 'https://schemas.example/name.json').valid); // true
+```
+
+Both URIs identify the user schema. Its own `$id` sets the base for `name.json`, even when the reference used the CDN URI. A relative identifier resolves against the retrieval URI. With no identifier, the retrieval URI supplies the base. These rules also apply to `retrievalURI` on the root schema and to Draft 4's `id`.
+
+Use `validator.resolve(ref, from?)` for a static reference. It resolves from the root or from the indexed schema object you supply. A missing target returns `undefined`. A target can be `false`, so check explicitly for `undefined`.
+
+Use `validator.validateAt(value, target)` to check one subschema. Pass a URI reference relative to the root (such as `#/$defs/email`) or a registered schema object. The validator starts a new evaluation with the target's original base and dialect. An unknown target throws.
+
+## Migrating from 4.x
+
+Both entry points accept one options object. Passing positional arguments, a lookup, or `{ draft }` throws a migration error.
+
+| In 4.x | In 5.0 |
+| --- | --- |
+| `new Validator(schema, '7', false)` | `new Validator(schema, { defaultDraft: '7', shortCircuit: false })` |
+| `validate(data, schema, { draft: '7' })` | `validate(data, schema, { defaultDraft: '7' })` when 7 is a fallback |
+| `validator.addSchema(schema, uri)` | `validator.addSchema(schema, { retrievalURI: uri })` |
+| `format[name] = check` | `new Validator(schema, { formats: { [name]: check } })` |
+| `dereference(schema)[ref]` | `validator.resolve(ref)` |
+| `validate(data, subschema, draft, lookup)` | `validator.validateAt(data, subschema)` |
+
+- A declared `$schema` wins. If you convert a schema to another draft, update the declaration on the converted copy. Check undeclared schemas against the new 2020-12 default.
+- A declared identifier sets the base for relative references. Check schemas that used the second argument of `addSchema` to override `$id`.
+- `Schema` includes booleans. Use `SchemaObject` where you need object properties. Frozen schemas and readonly arrays are supported. Validation leaves your schema unchanged.
+- The package exports `Validator`, `validate`, `deepCompareStrict` and their public types. Registration tables, pointer and string helpers, raw lookup state, `Evaluated` and `OutputFormat` are no longer exported. Replace reads of `__absolute_ref__` with `validator.resolve(node.$ref, node)` on a registered node.
+- `ValidationResult` still has `valid` and `errors`. An error can include `absoluteKeywordLocation` when its canonical URI is known. `keywordLocation` continues to describe the evaluation path.
 
 ## Troubleshooting
 
@@ -270,7 +315,7 @@ When a JSON value fails a rule, you get `valid: false`. Schema setup problems an
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Unresolved $ref`                                 | Compare the resolved URI in the exception with the `$id` you registered. Relative references resolve against the enclosing schema’s base URI. |
 | `Duplicate schema URI`                            | Give each distinct schema its own ID within a validator.                                                                                      |
-| `object is not extensible`                        | The validator adds non-enumerable metadata to schema objects. If yours is frozen, pass a copy made with `structuredClone(schema)`.            |
+| `Unresolved schema dialect` | Check the declaration or register the custom meta-schema with its vocabulary before validating. |
 | `Instances of "undefined" type are not supported` | Omit absent properties. Use `null` for an explicit empty value if the schema allows it.                                                       |
 
 ## Further reading
