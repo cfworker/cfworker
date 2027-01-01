@@ -81,6 +81,24 @@ new Application()
   .listen();
 ```
 
+## Migrating validation from 7.x to 8.0
+
+The `validate` middleware now honors the `$schema` declaration on each request
+part. Schemas without a declaration still use draft 2019-09.
+
+If you passed a lookup from `dereference()` as the third argument, pass the
+original schema documents keyed by absolute retrieval URI instead. Keep JSON
+Pointer fragments in `$ref` values and omit them from the keys.
+
+```ts
+const uri = 'https://example.org/inputs.json';
+validate(
+  { params: { $ref: uri + '#/definitions/user' } },
+  undefined,
+  { [uri]: { definitions: { user: { required: ['id'] } } } }
+);
+```
+
 ## Repeated validation values
 
 By default, `validate` converts headers, query parameters, and form fields into
