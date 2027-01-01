@@ -1240,6 +1240,29 @@ describe('Validator', () => {
     });
   });
 
+  it('allows a question mark in a json-pointer-uri-fragment', () => {
+    const validator = new Validator(
+      { format: 'json-pointer-uri-fragment' },
+      '2020-12'
+    );
+
+    for (const valid of ['#', '#/a', '#/a?b', '#/?', '#/a~0b/c~1d', '#/%25']) {
+      expect(validator.validate(valid).valid, valid).to.equal(true);
+    }
+
+    for (const invalid of [
+      '',
+      '/a?b',
+      '#a?b',
+      '#/a~2',
+      '#/a#b',
+      '#/a b',
+      '#/%'
+    ]) {
+      expect(validator.validate(invalid).valid, invalid).to.equal(false);
+    }
+  });
+
   describe('hostname', () => {
     const hostname = format['hostname']!;
 
