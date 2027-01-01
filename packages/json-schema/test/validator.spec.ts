@@ -12,7 +12,7 @@ function validateIndexed(
   schema: Schema,
   lookup: ReturnType<typeof dereference>
 ) {
-  return evaluate(instance, schema, '2020-12', lookup, resolveOptions());
+  return evaluate(instance, schema, lookup, resolveOptions());
 }
 
 describe('Validator', () => {
@@ -21,6 +21,14 @@ describe('Validator', () => {
 
     expect(validator.validate(7).valid).to.equal(true);
     expect(validator.validate('hello world').valid).to.equal(false);
+  });
+
+  it('accepts named schema interfaces without an index signature', () => {
+    interface StringSchema {
+      type: 'string';
+    }
+    const schema: StringSchema = { type: 'string' };
+    expect(new Validator(schema).validate(1).valid).to.equal(false);
   });
 
   it('omits the implicit document base from schema errors', () => {
@@ -125,7 +133,37 @@ describe('Validator', () => {
         root + '#/properties',
         root + '#/properties/b'
       ]);
-      expect(errors[3]?.keywordLocation).to.equal('#/b');
+      expect(errors[3]).to.deep.include({
+        keywordLocation: '#/properties/b',
+        instanceLocation: '#/b'
+      });
+    });
+
+    it('keeps the schema path for false without an absolute base', () => {
+      const { errors } = validate([1], { items: false });
+      expect(errors[1]).to.deep.include({
+        keywordLocation: '#/items',
+        instanceLocation: '#/0'
+      });
+      expect(errors[1]).not.to.have.property('absoluteKeywordLocation');
+    });
+
+    it('uses the requested pointer when two fields share an object', () => {
+      const name = { type: 'string' } as const;
+      const pointer = '#/$defs/last';
+      const validator = new Validator({
+        $id: root,
+        $defs: { first: name, last: name },
+        $ref: pointer
+      });
+      for (const result of [
+        validator.validate(42),
+        validator.validateAt(42, pointer)
+      ]) {
+        expect(result.errors.at(-1)?.absoluteKeywordLocation).to.equal(
+          root + pointer + '/type'
+        );
+      }
     });
 
     it('points to a referenced false schema', () => {
@@ -138,7 +176,7 @@ describe('Validator', () => {
         foo + '#/properties/deny',
         foo + '#/properties/deny'
       ]);
-      expect(errors[1]?.keywordLocation).to.equal('#');
+      expect(errors[1]?.keywordLocation).to.equal('#/$ref');
     });
 
     it('uses a canonical id in preference to the retrieval URI', () => {
@@ -212,6 +250,17 @@ describe('Validator', () => {
       for (const error of errors) {
         expect(error).not.to.have.property('absoluteKeywordLocation');
       }
+    });
+
+    it('keeps false schema paths relative in an anonymous target', () => {
+      const validator = new Validator({ $id: root, $ref: initialBaseURI.href });
+      validator.addSchema({ properties: { bad: false } });
+      const { errors } = validator.validate({ bad: 1 });
+      expect(errors[2]).to.deep.include({
+        keywordLocation: '#/$ref/properties/bad',
+        instanceLocation: '#/bad'
+      });
+      expect(errors[2]).not.to.have.property('absoluteKeywordLocation');
     });
 
     it('distinguishes explicit and default bases across lookup copies', () => {
@@ -341,88 +390,64 @@ describe('Validator', () => {
     it('passes the selected draft to a referenced schema without $schema', () => {
       const id = 'https://example.com/values';
       const validator = new Validator({ $ref: id }, { defaultDraft: '4' });
-      validator.addSchema({ $id: id, items: { const: 1, type: 'number' } });
+      validator.addSchema({ id, items: { const: 1, type: 'number' } });
       expect(validator.validate([2]).valid).to.equal(true);
       expect(validator.validate(['a']).valid).to.equal(false);
     });
   });
 
-  describe('cross-draft references', () => {
+  describe('one dialect per validator', () => {
     const id = 'https://example.com/target';
+    const legacy = 'http://json-schema.org/draft-07/schema#';
+    const modern = 'https://json-schema.org/draft/2020-12/schema';
 
-    it('uses the target draft for pointers and the caller draft for siblings', () => {
+    it('rejects an incompatible external resource even before it is referenced', () => {
       const validator = new Validator(
-        { $ref: id + '#/definitions/value', maximum: 5 },
+        { $schema: legacy },
         { defaultDraft: '2020-12' }
       );
-      validator.addSchema({
-        $id: id,
-        $schema: 'http://json-schema.org/draft-07/schema#',
-        definitions: {
-          value: { $ref: '#/definitions/number', minimum: 10 },
-          number: { type: 'number' }
-        }
-      });
-
-      expect(validator.validate(1).valid).to.equal(true);
-      expect(validator.validate(6).valid).to.equal(false);
-      expect(validator.validate('a').valid).to.equal(false);
+      expect(() => validator.addSchema({ $id: id, $schema: modern })).to.throw(
+        'Mixed schema dialects. Expected draft 7 but found draft 2020-12.'
+      );
+      expect(validator.resolve(id)).to.equal(undefined);
+      validator.addSchema({ $id: id, prefixItems: [false] });
+      expect(validator.validateAt([1], id).valid).to.equal(true);
     });
 
-    it('inherits the resource draft through nested subschemas', () => {
+    it('rejects a conflicting embedded declaration during construction', () => {
+      const schema = { $defs: { nested: { $id: id, $schema: legacy } } };
+      expect(() => new Validator(schema)).to.throw(
+        /Expected draft 2020-12 but found draft 7/
+      );
+      expect(() => validate({}, schema)).to.throw(/Mixed schema dialects/);
+    });
+
+    it('leaves $schema in instance data and unknown keywords alone', () => {
+      const example = { $schema: legacy };
+      const schema = { $schema: modern, const: example, 'x-example': example };
+      expect(validate(example, schema).valid).to.equal(true);
+      expect(
+        () =>
+          new Validator(schema, { schemaKeywords: { 'x-example': 'schema' } })
+      ).to.throw(/Mixed schema dialects/);
+    });
+
+    it('accepts equivalent declarations and keeps the root dialect through pointers', () => {
       const validator = new Validator(
-        { $ref: id },
+        { $schema: legacy, $ref: id + '#/definitions/list' },
         { defaultDraft: '2020-12' }
       );
-      validator.addSchema(
-        {
-          $schema: 'http://json-schema.org/draft-04/schema#',
-          properties: { value: { minimum: 3, exclusiveMinimum: true } }
-        },
-        { retrievalURI: id }
-      );
-
-      expect(validator.validate({ value: 3 }).valid).to.equal(false);
-      expect(validator.validate({ value: 4 }).valid).to.equal(true);
-    });
-
-    it('applies $dynamicRef in a 2020-12 resource reached from draft 7', () => {
-      const validator = new Validator(
-        { $ref: id, type: 'string' },
-        { defaultDraft: '7' }
-      );
-      validator.addSchema({
-        $id: id,
-        $schema: 'https://json-schema.org/draft/2020-12/schema',
-        $dynamicRef: '#value',
-        $defs: { value: { $dynamicAnchor: 'value', type: 'number' } }
-      });
-
-      expect(validator.validate('a').valid).to.equal(false);
-      expect(validator.validate(1).valid).to.equal(true);
-    });
-
-    it('ignores newer keywords only in the resource declaring draft 7', () => {
-      const validator = new Validator(
-        { $ref: id },
-        { defaultDraft: '2020-12' }
-      );
+      const list = { prefixItems: [false] };
       validator.addSchema({
         $id: id,
         $schema: 'https://json-schema.org/draft-07/schema',
-        $dynamicRef: '#missing',
-        dependentSchemas: { a: { required: ['b'] } },
-        unevaluatedProperties: false,
-        properties: { a: { $ref: 'modern' } }
+        definitions: { list }
       });
-      validator.addSchema({
-        $id: 'https://example.com/modern',
-        $schema: 'https://json-schema.org/draft/2020-12/schema',
-        prefixItems: [false]
-      });
-
-      expect(validator.validate({ a: [] }).valid).to.equal(true);
-      expect(validator.validate({ a: [1] }).valid).to.equal(false);
+      expect(validator.validate([1]).valid).to.equal(true);
+      expect(validator.validateAt([1], list).valid).to.equal(true);
+      expect(
+        validator.validateAt([1], id + '#/definitions/list').valid
+      ).to.equal(true);
     });
 
     it('keeps the caller draft when the target omits $schema', () => {
@@ -440,34 +465,12 @@ describe('Validator', () => {
       expect(old.validate(1).valid).to.equal(true);
       expect(modern.validate(1).valid).to.equal(false);
     });
-
-    it('respects an embedded resource draft via either of its URIs', () => {
-      const schema = {
-        $id: 'https://example.com/parent',
-        $schema: 'https://json-schema.org/draft/2020-12/schema',
-        $defs: {
-          child: {
-            $id: id,
-            $schema: 'https://json-schema.org/draft/2019-09/schema',
-            prefixItems: [false],
-            items: { type: 'number' }
-          }
-        },
-        allOf: [{ $ref: id }, { $ref: '#/$defs/child' }]
-      } satisfies Schema;
-      expect(validate([1], schema, { defaultDraft: '2020-12' }).valid).to.equal(
-        true
-      );
-      expect(
-        validate(['a'], schema, { defaultDraft: '2020-12' }).valid
-      ).to.equal(false);
-    });
   });
 
   describe('$vocabulary', () => {
     const $schema = 'https://example.com/dialect';
     const prefix = 'https://json-schema.org/draft/2020-12/vocab/';
-    function meta(vocabularies: Record<string, boolean>): Schema {
+    function meta(vocabularies: Record<string, boolean>) {
       return {
         $id: $schema,
         $vocabulary: { [prefix + 'core']: true, ...vocabularies }
@@ -495,35 +498,43 @@ describe('Validator', () => {
       expect(other.validate({ value: 1, forbidden: 1 }).valid).to.equal(true);
     });
 
-    it('inherits a dialect within a document and honors resource boundaries', () => {
-      const validator = new Validator(
-        {
-          $id: 'https://example.com/root',
-          $schema,
-          $defs: {
-            inherited: { $id: 'child', type: 'number' },
-            standard: {
-              $id: 'standard',
-              $schema: 'https://json-schema.org/draft/2020-12/schema',
-              type: 'number'
-            }
-          },
-          properties: {
-            a: { $ref: 'child' },
-            b: { $ref: '#/$defs/standard' },
-            c: { $ref: 'external' }
-          }
-        },
-        { defaultDraft: '2020-12' }
-      );
-      validator.addSchema(meta({ [prefix + 'applicator']: true }));
+    it('rejects an unrelated custom dialect on the meta-schema', () => {
+      const validator = new Validator({ $schema });
+      expect(() =>
+        validator.addSchema({
+          ...meta({}),
+          $schema: 'https://example.com/other'
+        })
+      ).to.throw(/Mixed schema dialects/);
+    });
+
+    it('applies a custom vocabulary to embedded and external schemas alike', () => {
+      const validator = new Validator({
+        $id: 'https://example.com/root',
+        $schema,
+        $defs: { child: { $id: 'child', type: 'number' } },
+        properties: {
+          a: { $ref: 'child' },
+          b: { $ref: 'external' }
+        }
+      });
+      validator.addSchema({
+        ...meta({ [prefix + 'applicator']: true }),
+        $schema: 'https://json-schema.org/draft/2020-12/schema'
+      });
       validator.addSchema({
         $id: 'https://example.com/external',
         type: 'number'
       });
-      expect(validator.validate({ a: 'a' }).valid).to.equal(true);
-      expect(validator.validate({ b: 'b' }).valid).to.equal(false);
-      expect(validator.validate({ c: 'c' }).valid).to.equal(false);
+      expect(validator.validate({ a: 'a', b: 'b' }).valid).to.equal(true);
+      expect(validator.validateAt('a', '#/$defs/child').valid).to.equal(true);
+      expect(validator.validateAt('b', 'external').valid).to.equal(true);
+      expect(() =>
+        validator.addSchema({
+          $id: 'https://example.com/other',
+          $schema: 'https://json-schema.org/draft/2020-12/schema'
+        })
+      ).to.throw(/Mixed schema dialects/);
     });
 
     it('keeps format and unevaluated keywords separate from validation', () => {

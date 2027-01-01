@@ -6,7 +6,7 @@ export interface AddSchemaOptions {
 }
 
 export interface ValidationOptions extends AddSchemaOptions {
-  /** Draft for schemas without a declaration. Defaults to 2020-12. */
+  /** Draft for the whole validator when the root omits $schema. Defaults to 2020-12. */
   defaultDraft?: SchemaDraft;
   /** Stop at the first error where possible. Defaults to true. */
   shortCircuit?: boolean;
@@ -84,7 +84,8 @@ export interface SchemaObject {
   maxLength?: number;
   pattern?: string;
 
-  [key: string]: unknown;
+  // `unknown` here would require named schema interfaces to declare an index signature.
+  [key: string]: any;
 }
 
 export interface OutputUnit {

@@ -11,7 +11,16 @@ function absoluteLocation(
   if (typeof target === 'object') {
     const info = lookup[metadata]?.get(target);
     const root = info && lookup[info.base.href];
-    return typeof root === 'object' && bases.has(root) ? info?.uri : undefined;
+    if (!info || typeof root !== 'object' || !bases.has(root)) return;
+    // A shared object can have several pointers in the same document.
+    // Keep the requested path while resolving retrieval aliases to the canonical ID.
+    if (ref && ref !== info.uri) {
+      const hash = ref.indexOf('#/');
+      if (hash !== -1 && lookup[ref.slice(0, hash)] === root) {
+        return info.base.href + ref.slice(hash);
+      }
+    }
+    return info.uri;
   }
   const pointer = ref;
   if (!pointer) return;
@@ -64,10 +73,6 @@ export function locateErrors(
     if (prefix) {
       error.absoluteKeywordLocation =
         prefix + error.keywordLocation.slice(schemaLocation.length);
-    }
-    // Boolean errors historically report the instance pointer in this field.
-    if (error.keyword === 'false') {
-      error.keywordLocation = error.instanceLocation;
     }
   }
   return uri;

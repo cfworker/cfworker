@@ -93,6 +93,28 @@ export const unsupportedTests: Record<string, UnsupportedCases> = {
       'an invalid base64 string that is valid JSON': true
     }
   },
+
+  // A validator uses one dialect. Check that registration rejects the
+  // conflicting declaration before any instance is evaluated.
+  'draft7/optional/cross-draft': {
+    'refs to future drafts are processed as future drafts (2019)':
+      'Mixed schema dialects. Expected draft 7 but found draft 2019-09.',
+    'refs to future drafts are processed as future drafts (2020)':
+      'Mixed schema dialects. Expected draft 7 but found draft 2020-12.'
+  },
+  'draft2019-09/optional/cross-draft': {
+    'refs to future drafts are processed as future drafts (2020)':
+      'Mixed schema dialects. Expected draft 2019-09 but found draft 2020-12.',
+    'refs to historic drafts are processed as historic drafts (7)':
+      'Mixed schema dialects. Expected draft 2019-09 but found draft 7.'
+  },
+  'draft2020-12/optional/cross-draft': {
+    'refs to historic drafts are processed as historic drafts (7)':
+      'Mixed schema dialects. Expected draft 2020-12 but found draft 7.',
+    'refs to historic drafts are processed as historic drafts (2019)':
+      'Mixed schema dialects. Expected draft 2020-12 but found draft 2019-09.'
+  },
+
   'draft4/optional/zero-terminated-floats': {
     'some languages do not distinguish between different types of numeric value':
       { 'a float is not an integer even without fractional part': true }

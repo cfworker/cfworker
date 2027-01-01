@@ -1,23 +1,30 @@
 import { dereference, initialBaseURI, resolveURI } from './dereference.js';
-import {
-  customKeywords,
-  hasDynamicRef,
-  metadata,
-  SchemaLookup
-} from './schema-lookup.js';
+import { customKeywords, metadata, SchemaLookup } from './schema-lookup.js';
 import {
   AddSchemaOptions,
   Schema,
-  SchemaDraft,
   ValidationOptions,
   ValidationResult
 } from './types.js';
-import { locateErrors } from './output.js';
 import { evaluate, ResolvedOptions, resolveOptions } from './validate.js';
-import { resolveDialect } from './vocabulary.js';
+
+function retrievalBase(uri?: string): URL {
+  if (uri === undefined) return initialBaseURI;
+  const base = new URL(uri);
+  if (base.hash) {
+    throw new TypeError(
+      'A retrievalURI must identify a document without a fragment.'
+    );
+  }
+  // URL.hash is empty for a trailing '#', but URL.href retains it.
+  base.hash = '';
+  return base;
+}
 
 export class Validator {
-  private readonly lookup: SchemaLookup = Object.create(null);
+  private lookup: SchemaLookup = Object.create(null);
+  private readonly retrieval: URL;
+  private added?: [Schema, URL][];
   private readonly options: ResolvedOptions;
   private readonly base: URL;
 
@@ -34,23 +41,12 @@ export class Validator {
     if (options?.schemaKeywords) {
       this.lookup[customKeywords] = { ...options.schemaKeywords };
     }
-    const retrieval = this.register(schema, options?.retrievalURI);
+    this.retrieval = retrievalBase(options?.retrievalURI);
+    dereference(schema, this.lookup, this.retrieval, this.options.defaultDraft);
     this.base =
       typeof schema === 'object'
         ? this.lookup[metadata]!.get(schema)!.base
-        : retrieval;
-  }
-
-  private register(schema: Schema, retrievalURI?: string): URL {
-    const uri =
-      retrievalURI === undefined ? initialBaseURI : new URL(retrievalURI);
-    if (uri.hash) {
-      throw new TypeError(
-        'A retrievalURI must identify a document without a fragment.'
-      );
-    }
-    dereference(schema, this.lookup, uri);
-    return uri;
+        : this.retrieval;
   }
 
   public addSchema(schema: Schema, options: AddSchemaOptions = {}): void {
@@ -64,7 +60,27 @@ export class Validator {
         'Use addSchema(schema, { retrievalURI }) instead of a positional id.'
       );
     }
-    this.register(schema, options.retrievalURI);
+    const uri = retrievalBase(options.retrievalURI);
+    try {
+      dereference(schema, this.lookup, uri);
+    } catch (error) {
+      // A nested conflict can occur after other IDs or aliases have changed.
+      // Rebuild only on failure, avoiding a registry copy on every addition.
+      const restored: SchemaLookup = Object.create(null);
+      restored[customKeywords] = this.lookup[customKeywords];
+      dereference(
+        this.schema,
+        restored,
+        this.retrieval,
+        this.options.defaultDraft
+      );
+      for (const [document, base] of this.added ?? []) {
+        dereference(document, restored, base);
+      }
+      this.lookup = restored;
+      throw error;
+    }
+    (this.added ??= []).push([schema, uri]);
   }
 
   /** Resolve a URI reference from the root or another indexed schema. */
@@ -84,7 +100,7 @@ export class Validator {
     return this.lookup[resolveURI(reference, base).href];
   }
 
-  /** Check an indexed subschema without losing its document or dialect. */
+  /** Start a new evaluation at a subschema using this validator's dialect. */
   public validateAt(
     instance: unknown,
     target: string | Schema
@@ -105,49 +121,17 @@ export class Validator {
         'Cannot validate an unresolved or unregistered subschema.'
       );
     }
-    const root =
-      typeof this.schema === 'object'
-        ? this.lookup[metadata]?.get(this.schema)
-        : undefined;
-    const draft = resolveDialect(
-      root?.dialect,
-      this.options.defaultDraft,
-      this.lookup
-    ).draft;
-    return this.run(instance, schema, draft, uri);
+    return evaluate(instance, schema, this.lookup, this.options, uri);
   }
 
   public validate(instance: unknown): ValidationResult {
-    return this.run(
+    return evaluate(
       instance,
       this.schema,
-      this.options.defaultDraft,
-      this.base.href
-    );
-  }
-
-  private run(
-    instance: unknown,
-    schema: Schema,
-    draft: SchemaDraft,
-    uri?: string
-  ) {
-    const result = evaluate(
-      instance,
-      schema,
-      draft,
       this.lookup,
       this.options,
-      null,
-      '#',
-      '#',
-      undefined,
-      this.lookup[hasDynamicRef] ? [] : null
+      this.base.href
     );
-    if (schema === false && uri) {
-      locateErrors(result.errors, '#', this.lookup, false, uri);
-    }
-    return result;
   }
 }
 

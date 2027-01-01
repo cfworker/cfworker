@@ -2,7 +2,14 @@ import { deepCompareStrict } from './deep-compare-strict.js';
 import { format } from './format.js';
 import { locateErrors, referenceError } from './output.js';
 import { encodePointer } from './pointer.js';
-import { absoluteBases, metadata, SchemaLookup } from './schema-lookup.js';
+import {
+  absoluteBases,
+  Dialect,
+  hasDynamicRef,
+  metadata,
+  rootDialect,
+  SchemaLookup
+} from './schema-lookup.js';
 import {
   InstanceType,
   OutputUnit,
@@ -125,16 +132,43 @@ function unresolvedReference(
 }
 
 export function evaluate(
-  instance: any,
+  instance: unknown,
   schema: Schema,
-  draft: SchemaDraft,
   lookup: SchemaLookup,
   options: ResolvedOptions,
-  recursiveAnchor: SchemaObject | null = null,
-  instanceLocation = '#',
-  schemaLocation = '#',
+  uri?: string
+): ValidationResult {
+  // A custom meta-schema can be added after construction. Resolve it once
+  // for the whole evaluation, including every reference and subschema.
+  const dialect = resolveDialect(lookup[rootDialect]!, lookup);
+  const result = evaluateSchema(
+    instance,
+    schema,
+    dialect,
+    lookup,
+    options,
+    null,
+    '#',
+    '#',
+    undefined,
+    dialect.draft === '2020-12' && lookup[hasDynamicRef] ? [] : null
+  );
+  if (result.errors.length)
+    locateErrors(result.errors, '#', lookup, schema, uri);
+  return result;
+}
+
+function evaluateSchema(
+  instance: any,
+  schema: Schema,
+  dialect: Dialect,
+  lookup: SchemaLookup,
+  options: ResolvedOptions,
+  recursiveAnchor: SchemaObject | null,
+  instanceLocation: string,
+  schemaLocation: string,
   evaluated: Evaluated = Object.create(null),
-  dynamicScope: string[] | null = []
+  dynamicScope: string[] | null
 ): ValidationResult {
   if (schema === true) {
     return { valid: true, errors: [] };
@@ -147,11 +181,7 @@ export function evaluate(
         {
           instanceLocation,
           keyword: 'false',
-          // Retain the schema path until locateErrors has used it.
-          keywordLocation:
-            lookup[absoluteBases] && schemaLocation !== '#'
-              ? schemaLocation
-              : instanceLocation,
+          keywordLocation: schemaLocation,
           error: 'False boolean schema.'
         }
       ]
@@ -182,18 +212,17 @@ export function evaluate(
       );
   }
 
-  // A reference can enter a resource at any JSON Pointer. Only change the
-  // draft in this call so siblings of the reference keep the caller's draft.
-  const info = lookup[metadata]?.get(schema);
-  const dialect = resolveDialect(info?.dialect, draft, lookup);
-  draft = dialect.draft;
-  const active = dialect.vocabularies;
+  const { draft, vocabularies: active } = dialect;
   const pre2019 = draft === '4' || draft === '7';
-  const dynamic = dynamicScope !== null && draft === '2020-12';
+  const dynamic = dynamicScope !== null;
   const { $ref } = schema;
   const recursive = draft !== '2019-09' ? undefined : schema;
   const $recursiveRef = recursive?.$recursiveRef;
   const $recursiveAnchor = recursive?.$recursiveAnchor;
+  const info =
+    dynamic || $ref !== undefined || $recursiveRef !== undefined
+      ? lookup[metadata]?.get(schema)
+      : undefined;
 
   // Skip keyword reads for disabled vocabularies and defer type-specific
   // keywords until we know they apply to this instance.
@@ -251,10 +280,10 @@ export function evaluate(
       throw new Error('Unresolved $recursiveRef "' + uri + '".');
     }
     const keywordLocation = `${schemaLocation}/$recursiveRef`;
-    const result = evaluate(
+    const result = evaluateSchema(
       instance,
       refSchema,
-      draft,
+      dialect,
       lookup,
       options,
       recursiveAnchor,
@@ -321,10 +350,10 @@ export function evaluate(
     // before we merge the successful $dynamicRef annotations into the parent.
     const subEvaluated: Evaluated =
       $ref === undefined ? evaluated : Object.create(null);
-    const result = evaluate(
+    const result = evaluateSchema(
       instance,
       refSchema,
-      draft,
+      dialect,
       lookup,
       options,
       recursiveAnchor,
@@ -358,10 +387,10 @@ export function evaluate(
       throw unresolvedReference('$ref', $ref, uri, lookup, info?.base);
     }
     const keywordLocation = `${schemaLocation}/$ref`;
-    const result = evaluate(
+    const result = evaluateSchema(
       instance,
       refSchema,
-      draft,
+      dialect,
       lookup,
       options,
       recursiveAnchor,
@@ -474,10 +503,10 @@ export function evaluate(
 
   if ($not !== undefined) {
     const keywordLocation = `${schemaLocation}/not`;
-    const result = evaluate(
+    const result = evaluateSchema(
       instance,
       $not,
-      draft,
+      dialect,
       lookup,
       options,
       recursiveAnchor,
@@ -502,10 +531,10 @@ export function evaluate(
     let anyValid = false;
     for (const [i, subSchema] of $anyOf.entries()) {
       const subEvaluated: Evaluated = Object.create(null);
-      const result = evaluate(
+      const result = evaluateSchema(
         instance,
         subSchema,
-        draft,
+        dialect,
         lookup,
         options,
         recursiveAnchor,
@@ -538,10 +567,10 @@ export function evaluate(
     let allValid = true;
     for (const [i, subSchema] of $allOf.entries()) {
       const subEvaluated: Evaluated = Object.create(null);
-      const result = evaluate(
+      const result = evaluateSchema(
         instance,
         subSchema,
-        draft,
+        dialect,
         lookup,
         options,
         recursiveAnchor,
@@ -573,10 +602,10 @@ export function evaluate(
     const errorsLength = errors.length;
     const matches = $oneOf.filter((subSchema, i) => {
       const subEvaluated: Evaluated = Object.create(null);
-      const result = evaluate(
+      const result = evaluateSchema(
         instance,
         subSchema,
-        draft,
+        dialect,
         lookup,
         options,
         recursiveAnchor,
@@ -612,10 +641,10 @@ export function evaluate(
     const $else = applicator?.else;
     const keywordLocation = `${schemaLocation}/if`;
     const ifEvaluated: Evaluated = Object.create(null);
-    const conditionResult = evaluate(
+    const conditionResult = evaluateSchema(
       instance,
       $if,
-      draft,
+      dialect,
       lookup,
       options,
       recursiveAnchor,
@@ -628,10 +657,10 @@ export function evaluate(
       Object.assign(evaluated, ifEvaluated);
       if ($then !== undefined) {
         const thenEvaluated: Evaluated = Object.create(null);
-        const thenResult = evaluate(
+        const thenResult = evaluateSchema(
           instance,
           $then,
-          draft,
+          dialect,
           lookup,
           options,
           recursiveAnchor,
@@ -656,10 +685,10 @@ export function evaluate(
       }
     } else if ($else !== undefined) {
       const elseEvaluated: Evaluated = Object.create(null);
-      const elseResult = evaluate(
+      const elseResult = evaluateSchema(
         instance,
         $else,
-        draft,
+        dialect,
         lookup,
         options,
         recursiveAnchor,
@@ -740,10 +769,10 @@ export function evaluate(
       const keywordLocation = `${schemaLocation}/propertyNames`;
       for (const key in instance) {
         const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-        const result = evaluate(
+        const result = evaluateSchema(
           key,
           $propertyNames,
-          draft,
+          dialect,
           lookup,
           options,
           recursiveAnchor,
@@ -790,10 +819,10 @@ export function evaluate(
         const keywordLocation = `${schemaLocation}/dependentSchemas`;
         if (hasOwnProperty(instance, key)) {
           const dependentEvaluated: Evaluated = Object.create(null);
-          const result = evaluate(
+          const result = evaluateSchema(
             instance,
             dependentSchema,
-            draft,
+            dialect,
             lookup,
             options,
             recursiveAnchor,
@@ -836,10 +865,10 @@ export function evaluate(
               }
             }
           } else {
-            const result = evaluate(
+            const result = evaluateSchema(
               instance,
               propsOrSchema,
-              draft,
+              dialect,
               lookup,
               options,
               recursiveAnchor,
@@ -875,10 +904,10 @@ export function evaluate(
           continue;
         }
         const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-        const result = evaluate(
+        const result = evaluateSchema(
           instance[key],
           propertySchema,
-          draft,
+          dialect,
           lookup,
           options,
           recursiveAnchor,
@@ -919,10 +948,10 @@ export function evaluate(
           const subInstancePointer = `${instanceLocation}/${encodePointer(
             key
           )}`;
-          const result = evaluate(
+          const result = evaluateSchema(
             instance[key],
             subSchema,
-            draft,
+            dialect,
             lookup,
             options,
             recursiveAnchor,
@@ -958,10 +987,10 @@ export function evaluate(
           continue;
         }
         const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-        const result = evaluate(
+        const result = evaluateSchema(
           instance[key],
           $additionalProperties,
-          draft,
+          dialect,
           lookup,
           options,
           recursiveAnchor,
@@ -992,10 +1021,10 @@ export function evaluate(
           const subInstancePointer = `${instanceLocation}/${encodePointer(
             key
           )}`;
-          const result = evaluate(
+          const result = evaluateSchema(
             instance[key],
             $unevaluatedProperties,
-            draft,
+            dialect,
             lookup,
             options,
             recursiveAnchor,
@@ -1060,10 +1089,10 @@ export function evaluate(
       const keywordLocation = `${schemaLocation}/prefixItems`;
       const length2 = Math.min($prefixItems.length, length);
       for (; i < length2; i++) {
-        const result = evaluate(
+        const result = evaluateSchema(
           instance[i],
           $prefixItems[i]!,
-          draft,
+          dialect,
           lookup,
           options,
           recursiveAnchor,
@@ -1094,10 +1123,10 @@ export function evaluate(
       if (isArray($items)) {
         const length2 = Math.min($items.length, length);
         for (; i < length2; i++) {
-          const result = evaluate(
+          const result = evaluateSchema(
             instance[i],
             $items[i]!,
-            draft,
+            dialect,
             lookup,
             options,
             recursiveAnchor,
@@ -1123,10 +1152,10 @@ export function evaluate(
         }
       } else {
         for (; i < length; i++) {
-          const result = evaluate(
+          const result = evaluateSchema(
             instance[i],
             $items,
-            draft,
+            dialect,
             lookup,
             options,
             recursiveAnchor,
@@ -1155,10 +1184,10 @@ export function evaluate(
       if (!stop && $additionalItems !== undefined) {
         const keywordLocation = `${schemaLocation}/additionalItems`;
         for (; i < length; i++) {
-          const result = evaluate(
+          const result = evaluateSchema(
             instance[i],
             $additionalItems,
-            draft,
+            dialect,
             lookup,
             options,
             recursiveAnchor,
@@ -1204,10 +1233,10 @@ export function evaluate(
         const errorsLength = errors.length;
         let contained = 0;
         for (let j = 0; j < length; j++) {
-          const result = evaluate(
+          const result = evaluateSchema(
             instance[j],
             $contains,
-            draft,
+            dialect,
             lookup,
             options,
             recursiveAnchor,
@@ -1259,10 +1288,10 @@ export function evaluate(
         if (evaluated[i]) {
           continue;
         }
-        const result = evaluate(
+        const result = evaluateSchema(
           instance[i],
           $unevaluatedItems,
-          draft,
+          dialect,
           lookup,
           options,
           recursiveAnchor,
@@ -1444,7 +1473,8 @@ export function evaluate(
   if (
     errors.length &&
     lookup[absoluteBases] &&
-    (schemaLocation === '#' || schema.$id || schema.id)
+    schemaLocation !== '#' &&
+    (draft === '4' ? schema.id : schema.$id)
   ) {
     locateErrors(errors, schemaLocation, lookup, schema);
   }

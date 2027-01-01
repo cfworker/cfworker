@@ -62,11 +62,9 @@ export const standardDialects: ReadonlyMap<string, Dialect> = new Map([
 const cache = new WeakMap<Record<string, boolean>, Dialect>();
 
 export function resolveDialect(
-  dialect: Dialect | string | undefined,
-  draft: SchemaDraft,
+  dialect: Dialect | string,
   lookup: SchemaLookup
 ): Dialect {
-  if (dialect === undefined) return byDraft[draft];
   if (typeof dialect === 'object') return dialect;
   const meta = lookup[dialect];
   if (typeof meta !== 'object' || !meta.$vocabulary) {

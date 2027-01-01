@@ -7,10 +7,11 @@ import {
   SchemaInfo,
   hasDynamicRef,
   retrievalAliases,
+  rootDialect,
   SchemaLookup
 } from './schema-lookup.js';
-import { Schema } from './types.js';
-import { standardDialects } from './vocabulary.js';
+import { Schema, SchemaDraft } from './types.js';
+import { byDraft, standardDialects } from './vocabulary.js';
 
 const uriFragmentCharacter = /^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$/;
 const uriPercentEncoding = /^%[0-9A-Fa-f]{2}$/;
@@ -67,8 +68,8 @@ export function resolveURI(reference: string, baseURI: URL): URL {
   return url;
 }
 
-function indexDialect(uri: string, baseURI: URL): Dialect | string {
-  // Resolve built-in dialects once per resource, including the trailing
+function declaredDialect(uri: string, baseURI: URL): Dialect | string {
+  // Recognize built-in dialects with or without the trailing
   // empty fragment on the draft 4 and 7 meta-schema URIs.
   const standard = standardDialects.get(
     uri.endsWith('#') ? uri.slice(0, -1) : uri
@@ -160,15 +161,23 @@ export function dereference(
   schema: Schema,
   lookup: SchemaLookup = Object.create(null),
   baseURI: URL = initialBaseURI,
-  basePointer = '',
-  registerIdentifiers = true
+  defaultDraft: SchemaDraft = '2020-12'
 ): SchemaLookup {
+  // The first document selects a single dialect for this registry.
+  if (!lookup[rootDialect]) {
+    if (typeof schema === 'object' && schema.$schema) {
+      const base =
+        !absoluteURI.test(schema.$schema) && schema.$id
+          ? resolveURI(schema.$id, baseURI)
+          : baseURI;
+      lookup[rootDialect] = declaredDialect(schema.$schema, base);
+    } else {
+      lookup[rootDialect] = byDraft[defaultDraft];
+    }
+  }
   // Only collect the keys of the document being retrieved. Embedded
   // resources contribute pointers here but have their own identifiers.
-  const retrievalURI =
-    basePointer === '' && baseURI !== initialBaseURI
-      ? baseURI.href.split('#')[0]
-      : undefined;
+  const retrievalURI = baseURI !== initialBaseURI ? baseURI.href : undefined;
   const keys: string[] | undefined =
     retrievalURI !== undefined && lookup[retrievalURI] === undefined
       ? []
@@ -178,8 +187,9 @@ export function dereference(
     lookup,
     baseURI,
     baseURI !== initialBaseURI,
-    basePointer,
-    registerIdentifiers,
+    '',
+    'schema',
+    lookup[rootDialect] === byDraft['4'] ? 'id' : '$id',
     keys
   );
 
@@ -228,14 +238,15 @@ function indexSchema(
   baseURI: URL,
   hasAbsoluteBase: boolean,
   basePointer: string,
-  registerIdentifiers: boolean,
-  keys?: string[],
-  dialect?: Dialect | string
+  mode: 'schema' | 'pointer' | 'alias',
+  idKeyword: 'id' | '$id',
+  keys?: string[]
 ): string | undefined {
+  const retrieval = baseURI;
   let canonicalURI: string | undefined;
   if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
-    const id = schema.$id || schema.id;
-    if (id && registerIdentifiers) {
+    const id = schema[idKeyword];
+    if (typeof id === 'string' && id && mode === 'schema') {
       const url = resolveURI(id, baseURI);
       if (url.hash.length > 1) {
         lookup[url.href] = schema;
@@ -243,6 +254,14 @@ function indexSchema(
       } else {
         url.hash = ''; // normalize hash https://url.spec.whatwg.org/#dom-url-hash
         if (basePointer === '') {
+          // A real ID can supersede an alias, but two aliases cannot share a URI.
+          if (
+            url.href !== baseURI.href &&
+            lookup[retrievalAliases]?.has(baseURI.href) &&
+            lookup[baseURI.href] !== schema
+          ) {
+            throw new Error(`Duplicate retrieval URI "${baseURI.href}".`);
+          }
           hasAbsoluteBase ||= absoluteURI.test(id);
           baseURI = url;
           canonicalURI = url.href;
@@ -254,16 +273,14 @@ function indexSchema(
             baseURI,
             hasAbsoluteBase,
             '',
-            true,
-            undefined,
-            dialect
+            'schema',
+            idKeyword
           );
           // Then only add its JSON pointer URIs below the enclosing resource.
           // Its anchors and ids were resolved against its own base above;
           // resolving them again against the enclosing base would point the
           // enclosing resource's anchors at this schema.
-          registerIdentifiers = false;
-          dialect = undefined;
+          mode = 'alias';
         }
       }
     }
@@ -271,8 +288,37 @@ function indexSchema(
     return;
   }
 
+  // The second walk of an embedded resource only registers pointer aliases.
+  // Reusing an object elsewhere is safe if its references keep the same base.
+  const previous = typeof schema === 'object' && lookup[metadata]?.get(schema);
+  if (previous && mode !== 'alias' && previous.base.href !== baseURI.href) {
+    const label = (uri: URL) =>
+      uri === initialBaseURI ? 'the implicit base' : `"${uri.href}"`;
+    throw new Error(
+      `Cannot use the same schema object under both ${label(previous.base)} and ${label(baseURI)}. Use a separate copy for each base URI.`
+    );
+  }
+
   // compute the schema's URI and add it to the mapping.
   const schemaURI = baseURI.href + (basePointer ? '#' + basePointer : '');
+  if (mode === 'schema' && typeof schema === 'object' && schema.$schema) {
+    const expected = lookup[rootDialect]!;
+    const declared = declaredDialect(schema.$schema, baseURI);
+    // A custom dialect's own meta-schema can be written in a standard dialect.
+    const definingMeta =
+      typeof declared === 'object' &&
+      schema.$vocabulary &&
+      (schemaURI === expected ||
+        (basePointer === '' && retrieval.href === expected));
+    if (declared !== expected && !definingMeta) {
+      const name = (d: Dialect | string) =>
+        typeof d === 'string' ? `"${d}"` : `draft ${d.draft}`;
+      throw new Error(
+        `Mixed schema dialects. Expected ${name(expected)} but found ${name(declared)}.`
+      );
+    }
+  }
+
   // A canonical ID replaces a retrieval alias, but never another canonical ID.
   const aliases = basePointer === '' && lookup[retrievalAliases];
   if (aliases) {
@@ -313,16 +359,10 @@ function indexSchema(
   }
   if (typeof schema === 'boolean') return;
 
-  // Each resource inherits its enclosing dialect unless it declares its
-  // own. Keep custom URIs since the meta-schema may be added later.
-  if (basePointer === '' && schema.$schema) {
-    dialect = indexDialect(schema.$schema, baseURI);
-  }
   // Embedded resources are indexed a second time under their enclosing
   // JSON Pointer. Keep the context established at the canonical URI.
-  const index = (lookup[metadata] ??= new WeakMap());
-  if (!index.has(schema)) {
-    const info: SchemaInfo = { uri: schemaURI, base: baseURI, dialect };
+  if (!previous) {
+    const info: SchemaInfo = { uri: schemaURI, base: baseURI };
     if (typeof schema.$ref === 'string') {
       info.ref = resolveURI(schema.$ref, baseURI).href;
     }
@@ -333,11 +373,11 @@ function indexSchema(
       lookup[hasDynamicRef] = true;
       info.dynamicRef = resolveURI(schema.$dynamicRef, baseURI).href;
     }
-    index.set(schema, info);
+    (lookup[metadata] ??= new WeakMap()).set(schema, info);
   }
 
   // if an $anchor is found, compute it's URI and add it to the mapping.
-  if (schema.$anchor && registerIdentifiers) {
+  if (schema.$anchor && mode === 'schema') {
     const url = resolveURI('#' + schema.$anchor, baseURI);
     lookup[url.href] = schema;
     keys?.push(url.href);
@@ -345,7 +385,7 @@ function indexSchema(
 
   // a $dynamicAnchor is also a plain anchor: $ref and a $dynamicRef that
   // finds no dynamic match resolve it like an $anchor.
-  if (typeof schema.$dynamicAnchor === 'string' && registerIdentifiers) {
+  if (typeof schema.$dynamicAnchor === 'string' && mode === 'schema') {
     const url = resolveURI('#' + schema.$dynamicAnchor, baseURI);
     lookup[url.href] = schema;
     keys?.push(url.href);
@@ -369,9 +409,9 @@ function indexSchema(
             baseURI,
             hasAbsoluteBase,
             `${keyBase}/${i}`,
-            registerIdentifiers,
-            keys,
-            dialect
+            mode,
+            idKeyword,
+            keys
           );
         }
       }
@@ -385,9 +425,9 @@ function indexSchema(
           baseURI,
           hasAbsoluteBase,
           `${keyBase}/${encodePointer(subKey)}`,
-          registerIdentifiers,
-          keys,
-          dialect
+          mode,
+          idKeyword,
+          keys
         );
       }
     } else {
@@ -399,10 +439,11 @@ function indexSchema(
         baseURI,
         hasAbsoluteBase,
         keyBase,
-        registerIdentifiers &&
-          (schemaKeyword[key] === true || kind === 'schema'),
-        keys,
-        dialect
+        mode === 'schema' && schemaKeyword[key] !== true && kind !== 'schema'
+          ? 'pointer'
+          : mode,
+        idKeyword,
+        keys
       );
     }
   }

@@ -11,12 +11,25 @@ import { metaSchemas } from './meta-schema.js';
 import type { SchemaTest } from './types.js';
 import { unsupportedTests } from './unsupported.js';
 
+const metaSchemaURIs = {
+  '4': 'http://json-schema.org/draft-04/schema#',
+  '7': 'http://json-schema.org/draft-07/schema#',
+  '2019-09': 'https://json-schema.org/draft/2019-09/schema',
+  '2020-12': 'https://json-schema.org/draft/2020-12/schema'
+};
+
 function loadSchemas(
   { schema, externalSchemas }: Pick<SchemaTest, 'schema' | 'externalSchemas'>,
   options?: ValidationOptions
 ) {
   const validator = new Validator(schema, options);
-  for (const meta of metaSchemas) validator.addSchema(meta);
+  // Custom meta-schemas are supplied by the test in externalSchemas.
+  const dialect =
+    (typeof schema === 'object' && schema.$schema) ||
+    metaSchemaURIs[options?.defaultDraft ?? '2020-12'];
+  for (const meta of metaSchemas) {
+    if (meta.$schema === dialect) validator.addSchema(meta);
+  }
   for (const [retrievalURI, external] of Object.entries(
     externalSchemas ?? {}
   )) {
@@ -76,23 +89,26 @@ describe('json-schema', () => {
     describe(name, () => {
       for (const test of tests) {
         describe(test.description, () => {
+          const options = {
+            defaultDraft: draft,
+            formatAssertions: !test.tags?.includes('format-annotation')
+          };
           const unsupported = unsupportedTests[name]?.[test.description];
           if (typeof unsupported === 'string') {
             stale.delete(testKey(name, test.description));
-            it(`fails to load the schema (${test.tests.length} examples blocked)`, () => {
-              expect(() => loadSchemas(test))
-                .to.throw(Error)
-                .with.property('message', unsupported);
-            });
+            for (const { description } of test.tests) {
+              it(`${description} (schema rejected)`, () => {
+                expect(() => loadSchemas(test, options))
+                  .to.throw(Error)
+                  .with.property('message', unsupported);
+              });
+            }
             return;
           }
 
           let validator: Validator;
           before(() => {
-            validator = loadSchemas(test, {
-              defaultDraft: draft,
-              formatAssertions: !test.tags?.includes('format-annotation')
-            });
+            validator = loadSchemas(test, options);
           });
           for (const { data, valid, description, debug } of test.tests) {
             const expected = unsupported?.[description];

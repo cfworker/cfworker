@@ -7,6 +7,7 @@ import {
 
 // Symbols keep lookup metadata separate from the string keys used for URIs.
 export const hasDynamicRef: unique symbol = Symbol('hasDynamicRef');
+export const rootDialect: unique symbol = Symbol('rootDialect');
 export const metadata: unique symbol = Symbol('metadata');
 export const retrievalAliases: unique symbol = Symbol('retrievalAliases');
 export const customKeywords: unique symbol = Symbol('customKeywords');
@@ -20,7 +21,6 @@ export interface Dialect {
 export interface SchemaInfo {
   uri: string;
   base: URL;
-  dialect: Dialect | string | undefined;
   ref?: string;
   recursiveRef?: string;
   dynamicRef?: string;
@@ -29,6 +29,7 @@ export interface SchemaInfo {
 export interface SchemaLookup {
   [uri: string]: Schema;
   [hasDynamicRef]?: true;
+  [rootDialect]?: Dialect | string;
   [metadata]?: WeakMap<SchemaObject, SchemaInfo>;
   [retrievalAliases]?: Map<string, Map<string, Schema>>;
   [customKeywords]?: ValidationOptions['schemaKeywords'];

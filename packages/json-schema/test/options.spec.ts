@@ -167,6 +167,31 @@ describe('Schema registration', () => {
     }
   });
 
+  it('uses only the selected dialect’s identifier keyword at every depth', () => {
+    for (const defaultDraft of ['4', '7', '2019-09', '2020-12'] as const) {
+      const key = defaultDraft === '4' ? 'id' : '$id';
+      const other = defaultDraft === '4' ? '$id' : 'id';
+      const nested = { [key]: 'nested/', [other]: 'ignored/', $ref: 'name' };
+      const validator = new Validator(
+        { [other]: 'ignored/', $ref: 'nested/', $defs: { nested } },
+        { defaultDraft, retrievalURI }
+      );
+      validator.addSchema({
+        [key]: 'https://cdn.example/nested/name',
+        type: 'string'
+      });
+      expect(validator.resolve('nested/')).to.equal(nested);
+      expect(validator.resolve('ignored/')).to.equal(undefined);
+      expect(validator.validate('Lee').valid).to.equal(true);
+      expect(validator.validate(42).valid).to.equal(false);
+    }
+  });
+
+  it('ignores unrelated numeric id metadata in a modern schema', () => {
+    const schema: Schema = JSON.parse('{"id":123,"type":"string"}');
+    expect(validate('Lee', schema).valid).to.equal(true);
+  });
+
   it('preserves frozen objects and separates resolution contexts', () => {
     const child = Object.freeze({ $ref: 'name.json' });
     const schema = Object.freeze({
@@ -190,6 +215,128 @@ describe('Schema registration', () => {
     ).to.equal(retrievalURI + '#/type');
   });
 
+  it('allows repeated use within one base but rejects a second base', () => {
+    const shared = Object.freeze({ $ref: 'name.json' });
+    const validator = new Validator(
+      { properties: { first: shared, last: shared } },
+      { retrievalURI: canonical }
+    );
+    validator.addSchema({
+      $id: 'https://schemas.example/name.json',
+      type: 'string'
+    });
+    expect(validator.validate({ first: 'Lee', last: 42 }).valid).to.equal(
+      false
+    );
+    expect(() => validator.addSchema(shared, { retrievalURI })).to.throw(
+      /same schema object.*schemas\.example.*cdn\.example.*copy/i
+    );
+    expect(validator.resolve(retrievalURI)).to.equal(undefined);
+    expect(validator.validate({ first: 'Lee', last: 'Jones' }).valid).to.equal(
+      true
+    );
+  });
+
+  it('protects pointer targets under unknown keywords from conflicting bases', () => {
+    const shared = { $ref: 'name.json' };
+    const validator = new Validator({
+      $id: canonical,
+      $defs: { name: shared }
+    });
+    expect(() =>
+      validator.addSchema({ $id: retrievalURI, extension: shared })
+    ).to.throw(/same schema object/i);
+  });
+
+  it('rejects a shared subschema under different embedded bases', () => {
+    const shared = { $ref: 'name.json' };
+    expect(
+      () =>
+        new Validator({
+          $defs: {
+            a: { $id: canonical, properties: { name: shared } },
+            b: { $id: retrievalURI, properties: { name: shared } }
+          }
+        })
+    ).to.throw(/same schema object/i);
+  });
+
+  it('keeps the original registry intact when a nested registration fails', () => {
+    const shared = { $ref: 'name.json' };
+    const first = { $id: canonical, properties: { name: shared } };
+    const validator = new Validator({ $ref: retrievalURI });
+    validator.addSchema(first, { retrievalURI });
+    validator.addSchema({
+      $id: 'https://schemas.example/name.json',
+      type: 'string'
+    });
+    // This ID would replace the original alias if registration succeeded.
+    const second = { $id: retrievalURI, properties: { name: shared } };
+    expect(() => validator.addSchema(second)).to.throw(/same schema object/i);
+    expect(validator.resolve(retrievalURI)).to.equal(first);
+    expect(validator.validate({ name: 1 }).valid).to.equal(false);
+    const copy = structuredClone(second);
+    validator.addSchema(copy);
+    expect(validator.resolve(retrievalURI)).to.equal(copy);
+    validator.addSchema({
+      $id: 'https://cdn.example/name.json',
+      type: 'number'
+    });
+    expect(validator.validate({ name: 1 }).valid).to.equal(true);
+  });
+
+  it('allows the same canonical document at multiple retrieval URIs', () => {
+    const schema = {
+      $id: canonical,
+      properties: { name: { type: 'string' } }
+    } as const;
+    const validator = new Validator(schema, { retrievalURI });
+    validator.addSchema(schema, { retrievalURI });
+    const mirror = 'https://mirror.example/user';
+    validator.addSchema(schema, { retrievalURI: mirror });
+    expect(validator.resolve(retrievalURI)).to.equal(schema);
+    expect(validator.resolve(mirror + '#/properties/name')).to.equal(
+      schema.properties.name
+    );
+  });
+
+  it('rejects conflicting aliases in either order before registering the second document', () => {
+    const other = 'https://schemas.example/other.json';
+    for (const [a, b] of [
+      [canonical, other],
+      [other, canonical]
+    ] as const) {
+      const validator = new Validator({ $ref: retrievalURI });
+      const first = { $id: a, type: 'number' } as const;
+      validator.addSchema(first, { retrievalURI });
+      expect(() => validator.addSchema({ $id: b }, { retrievalURI })).to.throw(
+        `Duplicate retrieval URI "${retrievalURI}"`
+      );
+      expect(validator.resolve(retrievalURI)).to.equal(first);
+      expect(validator.resolve(b)).to.equal(undefined);
+      expect(validator.validate(1).valid).to.equal(true);
+    }
+  });
+
+  it('normalizes an empty retrieval fragment for the root and added schemas', () => {
+    const schema = {
+      $defs: { name: { type: 'string' } },
+      $ref: '#/$defs/name'
+    } as const;
+    const options = { retrievalURI: retrievalURI + '#' };
+    const root = new Validator(schema, options);
+    const external = new Validator({ $ref: retrievalURI + '#' });
+    external.addSchema(schema, options);
+    for (const validator of [root, external]) {
+      expect(validator.resolve(retrievalURI)).to.equal(schema);
+      expect(validator.validate('Lee').valid).to.equal(true);
+      expect(validator.validate(1).valid).to.equal(false);
+    }
+    expect(
+      () => new Validator(schema, { retrievalURI: retrievalURI + '#name' })
+    ).to.throw(/without a fragment/);
+  });
+
   it('can register and resolve a boolean schema', () => {
     const validator = new Validator({ $ref: retrievalURI });
     validator.addSchema(false, { retrievalURI });
@@ -203,13 +350,17 @@ describe('Schema registration', () => {
     ).to.equal(retrievalURI);
   });
 
-  it('checks a nested schema with its own base URI and draft', () => {
+  it('checks a nested schema with its own base URI and the root draft', () => {
     const nested = {
       $id: 'child/document',
       $schema: 'http://json-schema.org/draft-07/schema#',
       $defs: { values: { prefixItems: [false] }, name: { $ref: 'name' } }
     } as const;
-    const schema = { $id: canonical, $defs: { nested } };
+    const schema = {
+      $id: canonical,
+      $schema: nested.$schema,
+      $defs: { nested }
+    };
     const validator = new Validator(schema);
     const name = { type: 'string' } as const;
     validator.addSchema(name, {
@@ -247,19 +398,22 @@ describe('Schema registration', () => {
     }
   });
 
-  it('resolves a custom dialect by canonical URI before the first validation', () => {
-    const schema: Schema = { $schema: canonical, minimum: 3 };
-    expect(() => validate(1, schema)).to.throw(/dialect/);
-    const validator = new Validator(schema, { defaultDraft: '7' });
-    validator.addSchema(
-      {
-        $id: canonical,
-        $vocabulary: {
-          'https://json-schema.org/draft/2020-12/vocab/core': true
-        }
-      },
-      { retrievalURI }
-    );
-    expect(validator.validate(1).valid).to.equal(true);
+  it('resolves a custom dialect by canonical or retrieval URI', () => {
+    for (const $schema of [canonical, retrievalURI]) {
+      const schema: Schema = { $schema, minimum: 3 };
+      expect(() => validate(1, schema)).to.throw(/dialect/);
+      const validator = new Validator(schema, { defaultDraft: '7' });
+      validator.addSchema(
+        {
+          $id: canonical,
+          $schema: 'https://json-schema.org/draft/2020-12/schema',
+          $vocabulary: {
+            'https://json-schema.org/draft/2020-12/vocab/core': true
+          }
+        },
+        { retrievalURI }
+      );
+      expect(validator.validate(1).valid).to.equal(true);
+    }
   });
 });

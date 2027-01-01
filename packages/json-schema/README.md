@@ -153,7 +153,7 @@ Pass any combination of these settings as the second argument to `new Validator(
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `defaultDraft` | `'2020-12'` | Use `'4'`, `'7'`, `'2019-09'` or `'2020-12'` when a document has no `$schema`. |
+| `defaultDraft` | `'2020-12'` | Use `'4'`, `'7'`, `'2019-09'` or `'2020-12'` when the root schema has no `$schema`. |
 | `shortCircuit` | `true` | Stop early where possible. Set to `false` to collect errors across properties and array items. |
 | `formatAssertions` | `true` | Check known formats. Set to `false` to skip optional checks. |
 | `retrievalURI` | Unset | Supply the initial base URI of this document. |
@@ -166,7 +166,11 @@ For a single check, import `validate` from `@cfworker/json-schema` and call `val
 
 A draft is a version of JSON Schema. It determines which rules apply. For example, draft 2020-12 checks `prefixItems` in arrays and draft 7 ignores it.
 
-The document’s `$schema` selects its dialect. The fallback is pinned to 2020-12 throughout 5.x. An embedded resource inherits its enclosing dialect unless it declares one. A reference to an external document without `$schema` carries the referencing draft. A declared dialect must be supported or registered with its meta-schema and vocabularies before validation.
+**One validator uses one dialect.** The root schema's `$schema` selects the rules for the entire validator. If the root omits `$schema`, the validator uses `defaultDraft`, which defaults to 2020-12 throughout 5.x.
+
+Embedded schemas and documents registered with `addSchema` can omit `$schema` or declare the same dialect. A conflicting declaration throws during construction or registration, even if no input has reached that schema yet. For example, a draft 7 validator rejects an external document that declares 2020-12.
+
+For a custom dialect, register its meta-schema and vocabularies before validation. The meta-schema can itself be written in a standard dialect. The selected vocabulary applies to all schemas the validator evaluates.
 
 ```js
 import { validate } from '@cfworker/json-schema';
@@ -213,7 +217,7 @@ console.log(validator.validate('JOIN-1234').valid); // true
 console.log(validator.validate('JOIN-42').valid); // false
 ```
 
-To index identifiers under a custom keyword, use `{ schemaKeywords: { 'x-rule': 'schema' } }`. The supported shapes are `'schema'`, `'array'` and `'map'`. This option controls reference discovery only.
+To index identifiers under a custom keyword, use `{ schemaKeywords: { 'x-rule': 'schema' } }`. The supported shapes are `'schema'`, `'array'` and `'map'`. The validator checks dialect declarations in recognized schema positions, including these custom keywords. It treats unknown keywords as extension data. A JSON Pointer into that data still uses the validator's dialect.
 
 ## Schema references
 
@@ -282,11 +286,15 @@ console.log(users.validate({ name: 42 }).valid); // false
 console.log(users.validateAt('Lee', 'https://schemas.example/name.json').valid); // true
 ```
 
-Both URIs identify the user schema. Its own `$id` sets the base for `name.json`, even when the reference used the CDN URI. A relative identifier resolves against the retrieval URI. With no identifier, the retrieval URI supplies the base. These rules also apply to `retrievalURI` on the root schema and to Draft 4's `id`.
+Both URIs identify the user schema. Its own `$id` sets the base for `name.json`, even when the reference used the CDN URI. A relative identifier resolves against the retrieval URI. With no identifier, the retrieval URI supplies the base. These rules also apply to `retrievalURI` on the root schema. Draft 4 recognizes only `id` as the identifier. The other supported drafts recognize only `$id`.
+
+You can register the same schema object more than once under the same base URI, including through different retrieval URIs that resolve to the same `$id`. Within one validator, use a separate copy of the object for each distinct base URI. Separate validators can share the same object freely.
+
+Two different documents cannot claim the same canonical URI or the same retrieval alias. If one document's canonical URI matches another's retrieval alias, the canonical URI wins regardless of registration order. A trailing empty `#` on a retrieval URI is ignored.
 
 Use `validator.resolve(ref, from?)` for a static reference. It resolves from the root or from the indexed schema object you supply. A missing target returns `undefined`. A target can be `false`, so check explicitly for `undefined`.
 
-Use `validator.validateAt(value, target)` to check one subschema. Pass a URI reference relative to the root (such as `#/$defs/email`) or a registered schema object. The validator starts a new evaluation with the target's original base and dialect. An unknown target throws.
+Use `validator.validateAt(value, target)` to check one subschema. Pass a URI reference relative to the root (such as `#/$defs/email`) or a registered schema object. The validator starts a new evaluation with the target's base URI and the validator's dialect. An unknown target throws. To check how a change affects enclosing rules such as `unevaluatedProperties`, validate the entire updated input.
 
 ## Migrating from 4.x
 
@@ -301,11 +309,12 @@ Both entry points accept one options object. Passing positional arguments, a loo
 | `dereference(schema)[ref]` | `validator.resolve(ref)` |
 | `validate(data, subschema, draft, lookup)` | `validator.validateAt(data, subschema)` |
 
-- A declared `$schema` wins. If you convert a schema to another draft, update the declaration on the converted copy. Check undeclared schemas against the new 2020-12 default.
+- The root's `$schema` takes precedence over `defaultDraft`. Check undeclared schemas against the new 2020-12 default.
+- Versions 4.4–4.6 could switch drafts across references. Use separate validators for independent schemas in different drafts. If a reference connects them, convert the linked schemas to one dialect. Update the declarations and identifier keywords on the converted copies, including embedded resources.
 - A declared identifier sets the base for relative references. Check schemas that used the second argument of `addSchema` to override `$id`.
 - `Schema` includes booleans. Use `SchemaObject` where you need object properties. Frozen schemas and readonly arrays are supported. Validation leaves your schema unchanged.
 - The package exports `Validator`, `validate`, `deepCompareStrict` and their public types. Registration tables, pointer and string helpers, raw lookup state, `Evaluated` and `OutputFormat` are no longer exported. Replace reads of `__absolute_ref__` with `validator.resolve(node.$ref, node)` on a registered node.
-- `ValidationResult` still has `valid` and `errors`. An error can include `absoluteKeywordLocation` when its canonical URI is known. `keywordLocation` continues to describe the evaluation path.
+- `ValidationResult` still has `valid` and `errors`. An error can include `absoluteKeywordLocation` when its canonical URI is known. For a `false` schema, `keywordLocation` now describes the schema path (such as `#/properties/name`). Use `instanceLocation` for the path to the invalid value (`#/name`).
 
 ## Troubleshooting
 
@@ -315,6 +324,7 @@ When a JSON value fails a rule, you get `valid: false`. Schema setup problems an
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Unresolved $ref`                                 | Compare the resolved URI in the exception with the `$id` you registered. Relative references resolve against the enclosing schema’s base URI. |
 | `Duplicate schema URI`                            | Give each distinct schema its own ID within a validator.                                                                                      |
+| `Mixed schema dialects` | Check the root, embedded schemas and documents passed to `addSchema` for conflicting `$schema` declarations. |
 | `Unresolved schema dialect` | Check the declaration or register the custom meta-schema with its vocabulary before validating. |
 | `Instances of "undefined" type are not supported` | Omit absent properties. Use `null` for an explicit empty value if the schema allows it.                                                       |
 
