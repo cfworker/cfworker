@@ -99,6 +99,16 @@ validate(
 );
 ```
 
+Each request part gets its own validator. The middleware registers every
+external document with each validator at setup, even if only one part uses
+it. If the body and params use different drafts, use separate `validate`
+calls and pass each call only the documents for its draft.
+
+If you registered custom formats globally in 7.x, move those checks to a
+`Validator` with a `formats` option in your own middleware. The built-in
+middleware has no custom format option and ignores unknown formats in
+standard drafts.
+
 ## Repeated validation values
 
 By default, `validate` converts headers, query parameters, and form fields into

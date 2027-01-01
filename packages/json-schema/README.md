@@ -168,9 +168,9 @@ A draft is a version of JSON Schema. It determines which rules apply. For exampl
 
 **One validator uses one dialect.** The root schema's `$schema` selects the rules for the entire validator. If the root omits `$schema`, the validator uses `defaultDraft`, which defaults to 2020-12 throughout 5.x.
 
-Embedded schemas and documents registered with `addSchema` can omit `$schema` or declare the same dialect. A conflicting declaration throws during construction or registration, even if no input has reached that schema yet. For example, a draft 7 validator rejects an external document that declares 2020-12.
+Embedded schemas and documents registered with `addSchema` can omit `$schema` or declare the same dialect. A conflicting declaration throws during construction or registration, even if no input has reached that schema yet. Registration checks schema positions recognized across all supported drafts. For example, a draft 7 validator rejects a conflicting declaration inside `prefixItems` even though it ignores that keyword when validating an array.
 
-For a custom dialect, register its meta-schema and vocabularies before validation. The meta-schema can itself be written in a standard dialect. The selected vocabulary applies to all schemas the validator evaluates.
+For a custom dialect, register its meta-schema and vocabularies before validation. Use the same URI in all declarations of that dialect. Registration compares resolved custom dialect URIs, even when a canonical URI and a retrieval alias identify the same meta-schema. The meta-schema can itself be written in a standard dialect. The selected vocabulary applies to all schemas the validator evaluates.
 
 ```js
 import { validate } from '@cfworker/json-schema';
@@ -312,6 +312,7 @@ Both entry points accept one options object. Passing positional arguments, a loo
 | `validate(data, subschema, draft, lookup)` | `validator.validateAt(data, subschema)` |
 
 - The root's `$schema` takes precedence over `defaultDraft`. Check undeclared schemas against the new 2020-12 default.
+- Check for unsupported declarations such as draft 6. An unresolved `$schema` throws when you validate, even if you supplied a supported `defaultDraft`. Convert the schema to a supported draft and update its declaration. For a custom dialect, register its meta-schema before validating.
 - Versions 4.4–4.6 could switch drafts across references. Use separate validators for independent schemas in different drafts. If a reference connects them, convert the linked schemas to one dialect. Update the declarations and identifier keywords on the converted copies, including embedded resources.
 - A declared identifier sets the base for relative references. Check schemas that used the second argument of `addSchema` to override `$id`.
 - `Schema` includes booleans. Use `SchemaObject` where you need object properties. Frozen schemas and readonly arrays are supported. Validation leaves your schema unchanged.
@@ -332,6 +333,7 @@ When a JSON value fails a rule, you get `valid: false`. Schema setup problems an
 
 ## Further reading
 
+- [Design decisions for 5.x](./DESIGN.md) explains the scope of the validator and the tradeoffs behind its defaults.
 - [Creating your first schema](https://json-schema.org/learn/getting-started-step-by-step) walks through building a schema from a JSON document.
 - The [JSON Schema reference](https://json-schema.org/understanding-json-schema/reference) explains individual keywords and how to combine them.
 - The package’s [known validation differences](https://github.com/cfworker/cfworker/blob/main/packages/json-schema/test/unsupported.ts) include cases where JavaScript rounds large numbers or high-precision decimals.
