@@ -1,4 +1,8 @@
-import { dereference, initialBaseURI, resolveURI } from './dereference.js';
+import {
+  dereference,
+  initialBaseURI,
+  resolveReference
+} from './dereference.js';
 import { customKeywords, metadata, SchemaLookup } from './schema-lookup.js';
 import {
   AddSchemaOptions,
@@ -79,7 +83,7 @@ export class Validator {
       }
       base = context.base;
     }
-    return this.lookup[resolveURI(reference, base).href];
+    return this.lookup[resolveReference(reference, base)];
   }
 
   /** Start a new evaluation at a subschema using this validator's dialect. */
@@ -90,7 +94,7 @@ export class Validator {
     let uri: string | undefined;
     let schema: Schema | undefined;
     if (typeof target === 'string') {
-      uri = resolveURI(target, this.base).href;
+      uri = resolveReference(target, this.base);
       schema = this.lookup[uri];
     } else {
       schema = target;

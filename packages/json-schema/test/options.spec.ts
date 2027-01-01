@@ -68,6 +68,17 @@ describe('Validation options', () => {
     );
   });
 
+  it('shares format overrides by option without altering built-in formats', () => {
+    const formats = { email: (s: string): boolean => s === 'local' };
+    const schema = { format: 'email' };
+    const validator = new Validator(schema, { formats });
+    expect(validate('local', schema, { formats }).valid).to.equal(true);
+    formats.email = () => false;
+    expect(validator.validate('local').valid).to.equal(true);
+    expect(validate('local', schema, { formats }).valid).to.equal(false);
+    expect(validate('local', schema).valid).to.equal(false);
+  });
+
   it('isolates custom formats and subschema keywords between validators', () => {
     const schema = {
       'x-list': [{ $id: 'https://example.org/list', type: 'number' }],
@@ -111,6 +122,21 @@ describe('Schema registration', () => {
       expect(validator.validateAt(42, uri + '#/$defs/name').valid).to.equal(
         false
       );
+    }
+  });
+
+  it('resolves local fragments against the full document URI', () => {
+    const child = { $anchor: 'child', type: 'number' } as const;
+    const $id = canonical + '?version=1';
+    for (const $ref of ['#child', '#/$defs/a~1b~0', '#/$defs/%61~1b~0']) {
+      const schema = { $id, $defs: { 'a/b~': child }, $ref };
+      const validator = new Validator(schema);
+      expect(validator.resolve('#')).to.equal(schema);
+      expect(validator.resolve($ref)).to.equal(child);
+      expect(validator.validate(1).valid).to.equal(true);
+      expect(
+        validator.validateAt('bad', $ref).errors[0]?.absoluteKeywordLocation
+      ).to.equal($id + '#/$defs/a~1b~0/type');
     }
   });
 

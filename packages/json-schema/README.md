@@ -204,18 +204,23 @@ Format assertions default to enabled in every standard draft. The standard 2019-
 
 ### Custom formats
 
-Pass a map of format names to string predicates. Other validators keep their own settings.
+Pass a map of format names to string predicates. You can add a format or override a built-in check such as `email`. Each validator copies the map at construction, so later changes to it leave existing validators alone.
 
 ```js
-import { Validator } from '@cfworker/json-schema';
+import { Validator, validate } from '@cfworker/json-schema';
 
-const validator = new Validator(
-  { type: 'string', format: 'invite-code' },
-  { formats: { 'invite-code': value => /^[A-Z]{4}-[0-9]{4}$/.test(value) } }
-);
+const formats = {
+  'invite-code': value => /^[A-Z]{4}-[0-9]{4}$/.test(value)
+};
+const schema = { type: 'string', format: 'invite-code' };
+const validator = new Validator(schema, { formats });
 console.log(validator.validate('JOIN-1234').valid); // true
-console.log(validator.validate('JOIN-42').valid); // false
+console.log(validate('JOIN-42', schema, { formats }).valid); // false
 ```
+
+If you registered checks globally in 4.x, export one `formats` map from your application and pass it wherever you construct validators or call `validate`. For different sets of checks, use separate validators. This also works when you cache validators.
+
+### Custom schema keywords
 
 To index identifiers under a custom keyword, use `{ schemaKeywords: { 'x-rule': 'schema' } }`. The supported shapes are `'schema'`, `'array'` and `'map'`. The validator checks dialect declarations in recognized schema positions, including these custom keywords. It treats unknown keywords as extension data. A JSON Pointer into that data still uses the validator's dialect.
 

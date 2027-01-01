@@ -57,7 +57,7 @@ function normalizeURIFragment(fragment: string): string {
 // surrogate only when it is not part of a pair.
 const loneSurrogate = /[\ud800-\udfff]/gu;
 
-export function resolveURI(reference: string, baseURI: URL): URL {
+function resolveURI(reference: string, baseURI: URL): URL {
   // URL replaces a lone surrogate with U+FFFD. Encode it first as
   // encodePointer does, so a reference can name a property with such a name.
   const url = new URL(
@@ -66,6 +66,16 @@ export function resolveURI(reference: string, baseURI: URL): URL {
   );
   url.hash = url.hash ? normalizeURIFragment(url.hash.slice(1)) : '';
   return url;
+}
+
+// Document bases are fragment-free. Common local pointers and anchors
+// can be appended directly when they need no URI normalization.
+const simpleFragment = /^#[\w.$~/-]+$/;
+
+export function resolveReference(reference: string, baseURI: URL): string {
+  return simpleFragment.test(reference)
+    ? baseURI.href + reference
+    : resolveURI(reference, baseURI).href;
 }
 
 function declaredDialect(uri: string, baseURI: URL): Dialect | string {
@@ -159,10 +169,10 @@ export const initialBaseURI: URL =
 
 export function dereference(
   schema: Schema,
-  lookup: SchemaLookup = Object.create(null),
+  lookup: SchemaLookup,
   baseURI: URL = initialBaseURI,
   defaultDraft: SchemaDraft = '2020-12'
-): SchemaLookup {
+): void {
   // The first document selects a single dialect for this registry.
   if (!lookup[rootDialect]) {
     if (typeof schema === 'object' && schema.$schema) {
@@ -175,11 +185,15 @@ export function dereference(
       lookup[rootDialect] = byDraft[defaultDraft];
     }
   }
-  // Only collect the keys of the document being retrieved. Embedded
-  // resources contribute pointers here but have their own identifiers.
-  const retrievalURI = baseURI !== initialBaseURI ? baseURI.href : undefined;
+  // Only a document with its own identifier can need retrieval aliases.
+  const idKeyword = lookup[rootDialect] === byDraft['4'] ? 'id' : '$id';
+  const retrievalURI = baseURI.href;
+  const id =
+    baseURI !== initialBaseURI && typeof schema === 'object'
+      ? schema[idKeyword]
+      : undefined;
   const keys: string[] | undefined =
-    retrievalURI !== undefined && lookup[retrievalURI] === undefined
+    id && id !== retrievalURI && lookup[retrievalURI] === undefined
       ? []
       : undefined;
   const canonicalURI = indexSchema(
@@ -189,21 +203,19 @@ export function dereference(
     baseURI !== initialBaseURI,
     '',
     'schema',
-    lookup[rootDialect] === byDraft['4'] ? 'id' : '$id',
+    idKeyword,
     keys
   );
 
   // A nested resource may have claimed the retrieval URI during the walk.
   if (
     keys &&
-    retrievalURI !== undefined &&
     canonicalURI !== undefined &&
     canonicalURI !== retrievalURI &&
     lookup[retrievalURI] === undefined
   ) {
     registerAliases(lookup, keys, canonicalURI, retrievalURI);
   }
-  return lookup;
 }
 
 function registerAliases(
@@ -212,12 +224,6 @@ function registerAliases(
   canonicalURI: string,
   retrievalURI: string
 ) {
-  let aliases = lookup[retrievalAliases];
-  if (!aliases) {
-    aliases = new Map();
-    // Alias ownership is local to this lookup, even when lookups are spread.
-    Object.defineProperty(lookup, retrievalAliases, { value: aliases });
-  }
   const added = new Map<string, Schema>();
   const prefix = canonicalURI + '#';
   for (const key of keys) {
@@ -229,7 +235,7 @@ function registerAliases(
       added.set(alias, target);
     }
   }
-  aliases.set(retrievalURI, added);
+  (lookup[retrievalAliases] ??= new Map()).set(retrievalURI, added);
 }
 
 function indexSchema(
@@ -364,31 +370,31 @@ function indexSchema(
   if (!previous) {
     const info: SchemaInfo = { uri: schemaURI, base: baseURI };
     if (typeof schema.$ref === 'string') {
-      info.ref = resolveURI(schema.$ref, baseURI).href;
+      info.ref = resolveReference(schema.$ref, baseURI);
     }
     if (schema.$recursiveRef) {
-      info.recursiveRef = resolveURI(schema.$recursiveRef, baseURI).href;
+      info.recursiveRef = resolveReference(schema.$recursiveRef, baseURI);
     }
     if (typeof schema.$dynamicRef === 'string') {
       lookup[hasDynamicRef] = true;
-      info.dynamicRef = resolveURI(schema.$dynamicRef, baseURI).href;
+      info.dynamicRef = resolveReference(schema.$dynamicRef, baseURI);
     }
     (lookup[metadata] ??= new WeakMap()).set(schema, info);
   }
 
   // if an $anchor is found, compute it's URI and add it to the mapping.
   if (schema.$anchor && mode === 'schema') {
-    const url = resolveURI('#' + schema.$anchor, baseURI);
-    lookup[url.href] = schema;
-    keys?.push(url.href);
+    const uri = resolveReference('#' + schema.$anchor, baseURI);
+    lookup[uri] = schema;
+    keys?.push(uri);
   }
 
   // a $dynamicAnchor is also a plain anchor: $ref and a $dynamicRef that
   // finds no dynamic match resolve it like an $anchor.
   if (typeof schema.$dynamicAnchor === 'string' && mode === 'schema') {
-    const url = resolveURI('#' + schema.$dynamicAnchor, baseURI);
-    lookup[url.href] = schema;
-    keys?.push(url.href);
+    const uri = resolveReference('#' + schema.$dynamicAnchor, baseURI);
+    lookup[uri] = schema;
+    keys?.push(uri);
   }
 
   // process subschemas.

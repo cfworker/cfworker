@@ -30,9 +30,10 @@ function absoluteLocation(
   // its own $id even if the reference used the outer document's pointer.
   let end = pointer.lastIndexOf('/');
   while (end > hash + 1) {
-    const parent = lookup[pointer.slice(0, end)];
+    const parentPointer = pointer.slice(0, end);
+    const parent = lookup[parentPointer];
     if (typeof parent === 'object') {
-      const uri = absoluteLocation(lookup, parent);
+      const uri = absoluteLocation(lookup, parent, parentPointer);
       return uri && (uri.includes('#') ? uri : uri + '#') + pointer.slice(end);
     }
     end = pointer.lastIndexOf('/', end - 1);
@@ -51,13 +52,17 @@ export function locateErrors(
   target: Schema,
   ref?: string
 ): string | undefined {
-  if (!lookup[absoluteBases]) return;
   const uri = absoluteLocation(lookup, target, ref);
+  if (!uri) return;
   const prefix =
-    typeof target === 'object' && uri && !uri.includes('#') ? uri + '#' : uri;
+    typeof target === 'object' && !uri.includes('#') ? uri + '#' : uri;
   let anonymousRef: string | undefined;
   for (const error of errors) {
     if (error.absoluteKeywordLocation !== undefined) continue;
+    // Skip the whole anonymous subtree, including nested references.
+    if (anonymousRef && error.keywordLocation.startsWith(anonymousRef)) {
+      continue;
+    }
     // A reference without an absolute target must not inherit its caller's URI.
     if (
       error.keyword === '$ref' ||
@@ -67,13 +72,8 @@ export function locateErrors(
       anonymousRef = error.keywordLocation + '/';
       continue;
     }
-    if (anonymousRef && error.keywordLocation.startsWith(anonymousRef)) {
-      continue;
-    }
-    if (prefix) {
-      error.absoluteKeywordLocation =
-        prefix + error.keywordLocation.slice(schemaLocation.length);
-    }
+    error.absoluteKeywordLocation =
+      prefix + error.keywordLocation.slice(schemaLocation.length);
   }
   return uri;
 }

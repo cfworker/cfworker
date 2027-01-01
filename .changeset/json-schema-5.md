@@ -8,6 +8,6 @@ Each validator uses one dialect. Construction and `addSchema` reject conflicting
 
 Use `addSchema(schema, { retrievalURI })` to register a document without overriding its identifier. References can use either URI and resolve relative to the schema's own identifier. If `addSchema()` throws, discard the validator and start with a new instance.
 
-Validators keep metadata, custom formats and keyword registration local. Use `resolve` and `validateAt` in place of raw lookup arguments. See the JSON Schema README for the 4.x migration guide.
+Validators keep metadata, custom formats and keyword registration local. Replace writes to the global `format` table with a shared `formats` option passed to each validator or `validate` call. Use `resolve` and `validateAt` in place of raw lookup arguments. See the JSON Schema README for the 4.x migration guide.
 
 For errors from a `false` schema, `keywordLocation` now reports the schema path. Use `instanceLocation` for the path to the invalid value.

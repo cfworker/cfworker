@@ -2,18 +2,8 @@ import { expect } from 'chai';
 import { dereference, initialBaseURI } from '../src/dereference.js';
 import { format } from '../src/format.js';
 import { Schema, ValidationOptions } from '../src/types.js';
-import { evaluate, resolveOptions } from '../src/validate.js';
 import { Validator, validate } from '../src/validator.js';
 import { metaSchemas } from './meta-schema.js';
-
-// Exercise lookup alias ownership directly, including spread copies.
-function validateIndexed(
-  instance: unknown,
-  schema: Schema,
-  lookup: ReturnType<typeof dereference>
-) {
-  return evaluate(instance, schema, lookup, resolveOptions());
-}
 
 describe('Validator', () => {
   it('validates', () => {
@@ -166,6 +156,22 @@ describe('Validator', () => {
       }
     });
 
+    it('keeps the requested pointer to a false child of a shared object', () => {
+      const shared = { properties: { deny: false } };
+      const pointer = '#/$defs/last/properties/deny';
+      const validator = new Validator({
+        $id: root,
+        $defs: { first: shared, last: shared },
+        $ref: pointer
+      });
+      expect(
+        validator.validate(1).errors.map(e => e.absoluteKeywordLocation)
+      ).to.deep.equal([root + pointer, root + pointer]);
+      expect(
+        validator.validateAt(1, pointer).errors[0]?.absoluteKeywordLocation
+      ).to.equal(root + pointer);
+    });
+
     it('points to a referenced false schema', () => {
       const { errors } = validate(1, {
         $id: root,
@@ -180,10 +186,9 @@ describe('Validator', () => {
     });
 
     it('uses a canonical id in preference to the retrieval URI', () => {
-      const schema = { $ref: root };
-      const lookup = dereference(schema);
-      dereference({ $id: foo, type: 'string' }, lookup, new URL(root));
-      const { errors } = validateIndexed(1, schema, lookup);
+      const validator = new Validator({ $ref: root });
+      validator.addSchema({ $id: foo, type: 'string' }, { retrievalURI: root });
+      const { errors } = validator.validate(1);
       expect(errors.map(e => e.absoluteKeywordLocation)).to.deep.equal([
         foo,
         foo + '#/type'
@@ -191,10 +196,9 @@ describe('Validator', () => {
     });
 
     it('uses an explicit retrieval URI for a schema without an id', () => {
-      const schema = { $ref: root };
-      const lookup = dereference(schema);
-      dereference({ type: 'string' }, lookup, new URL(root));
-      const { errors } = validateIndexed(1, schema, lookup);
+      const validator = new Validator({ $ref: root });
+      validator.addSchema({ type: 'string' }, { retrievalURI: root });
+      const { errors } = validator.validate(1);
       expect(errors.map(e => e.absoluteKeywordLocation)).to.deep.equal([
         root,
         root + '#/type'
@@ -252,6 +256,25 @@ describe('Validator', () => {
       }
     });
 
+    it('keeps siblings of a nested anonymous reference out of the caller', () => {
+      const validator = new Validator({
+        $id: root,
+        $ref: initialBaseURI.href,
+        required: ['outer']
+      });
+      validator.addSchema({
+        $ref: '#/$defs/name',
+        $defs: { name: { type: 'string' } },
+        required: ['inner']
+      });
+      const { errors } = validator.validate({});
+      expect(
+        errors
+          .filter(e => e.keyword === 'required')
+          .map(e => e.absoluteKeywordLocation)
+      ).to.deep.equal([undefined, root + '#/required']);
+    });
+
     it('keeps false schema paths relative in an anonymous target', () => {
       const validator = new Validator({ $id: root, $ref: initialBaseURI.href });
       validator.addSchema({ properties: { bad: false } });
@@ -263,20 +286,18 @@ describe('Validator', () => {
       expect(errors[2]).not.to.have.property('absoluteKeywordLocation');
     });
 
-    it('distinguishes explicit and default bases across lookup copies', () => {
-      const common = dereference({ $id: root });
-      const first = { ...common };
-      const second = { ...common };
-      const named = { $id: initialBaseURI.href, type: 'string' } as const;
-      const anonymous = { type: 'string' } as const;
-      dereference(named, first);
-      dereference(anonymous, second);
-      expect(
-        validateIndexed(1, named, first).errors[0]?.absoluteKeywordLocation
-      ).to.equal(initialBaseURI.href + '#/type');
-      expect(
-        validateIndexed(1, anonymous, second).errors[0]
-      ).not.to.have.property('absoluteKeywordLocation');
+    it('distinguishes explicit and default bases across validators', () => {
+      const schema = { $id: root, $ref: initialBaseURI.href };
+      const first = new Validator(schema);
+      const second = new Validator(schema);
+      first.addSchema({ $id: initialBaseURI.href, type: 'string' });
+      second.addSchema({ type: 'string' });
+      expect(first.validate(1).errors.at(-1)?.absoluteKeywordLocation).to.equal(
+        initialBaseURI.href + '#/type'
+      );
+      expect(second.validate(1).errors.at(-1)).not.to.have.property(
+        'absoluteKeywordLocation'
+      );
     });
   });
 
@@ -709,20 +730,20 @@ describe('Validator', () => {
   });
 
   it('ignores ids and anchors even under known keywords nested in metadata', () => {
-    const lookup = dereference({
+    const validator = new Validator({
       $id: 'https://example.com/root',
       metadata: {
         properties: {
-          value: { id: 'other' },
+          value: { $id: 'other' },
           label: { $anchor: 'label' },
           item: { $dynamicAnchor: 'item' }
         }
       }
     });
 
-    expect(lookup['https://example.com/other']).to.equal(undefined);
-    expect(lookup['https://example.com/root#label']).to.equal(undefined);
-    expect(lookup['https://example.com/root#item']).to.equal(undefined);
+    expect(validator.resolve('other')).to.equal(undefined);
+    expect(validator.resolve('#label')).to.equal(undefined);
+    expect(validator.resolve('#item')).to.equal(undefined);
   });
 
   it('registers ids under custom schema keywords', () => {
@@ -736,12 +757,13 @@ describe('Validator', () => {
 
   it('still detects duplicate schema ids in contentSchema and $defs', () => {
     const $id = 'https://example.com/shared';
-    expect(() =>
-      dereference({
-        contentMediaType: 'application/json',
-        contentSchema: { $id },
-        $defs: { other: { $id } }
-      })
+    expect(
+      () =>
+        new Validator({
+          contentMediaType: 'application/json',
+          contentSchema: { $id },
+          $defs: { other: { $id } }
+        })
     ).to.throw('Duplicate schema URI "https://example.com/shared".');
   });
 
@@ -1079,7 +1101,7 @@ describe('Validator', () => {
         items: { $dynamicRef: '#item' },
         $defs: { item: { $dynamicAnchor: 'item', type: 'number' } }
       };
-      dereference(list);
+      expect(new Validator(list).validate([1]).valid).to.equal(true);
       validator.addSchema(list);
       expect(validator.validate({ list: ['a'] }).valid).to.equal(true);
       expect(validator.validate({ list: [1] }).valid).to.equal(false);
@@ -1163,7 +1185,16 @@ describe('Validator', () => {
   });
 
   it('finds a schema by its retrieval URI when its $id differs', () => {
-    const lookup = dereference(
+    const retrievalURI = 'https://example.com/retrieved-from.json';
+    const validator = new Validator({
+      properties: {
+        root: { $ref: retrievalURI },
+        pointer: { $ref: retrievalURI + '#/$defs/str' },
+        anchor: { $ref: retrievalURI + '#s' },
+        dynamic: { $dynamicRef: retrievalURI + '#n' }
+      }
+    });
+    validator.addSchema(
       {
         $id: 'https://example.com/real-id.json',
         $ref: '#/$defs/str',
@@ -1172,51 +1203,31 @@ describe('Validator', () => {
           num: { $dynamicAnchor: 'n', type: 'number' }
         }
       },
-      Object.create(null),
-      new URL('https://example.com/retrieved-from.json')
+      { retrievalURI }
     );
 
-    const rootRef = {
-      $id: 'https://example.com/root-ref.json',
-      $ref: 'https://example.com/retrieved-from.json'
-    };
-    dereference(rootRef, lookup);
-    expect(validateIndexed('a', rootRef, lookup).valid).to.equal(true);
-    expect(validateIndexed(1, rootRef, lookup).valid).to.equal(false);
-
-    const pointerRef = {
-      $id: 'https://example.com/pointer-ref.json',
-      $ref: 'https://example.com/retrieved-from.json#/$defs/str'
-    };
-    dereference(pointerRef, lookup);
-    expect(validateIndexed('a', pointerRef, lookup).valid).to.equal(true);
-    expect(validateIndexed(1, pointerRef, lookup).valid).to.equal(false);
-
-    const anchorRef = {
-      $id: 'https://example.com/anchor-ref.json',
-      $ref: 'https://example.com/retrieved-from.json#s'
-    };
-    dereference(anchorRef, lookup);
-    expect(validateIndexed('a', anchorRef, lookup).valid).to.equal(true);
-    expect(validateIndexed(1, anchorRef, lookup).valid).to.equal(false);
-
-    const dynamicRef = {
-      $id: 'https://example.com/dynamic-ref.json',
-      $dynamicRef: 'https://example.com/retrieved-from.json#n'
-    };
-    dereference(dynamicRef, lookup);
-    expect(validateIndexed(1, dynamicRef, lookup).valid).to.equal(true);
-    expect(validateIndexed('a', dynamicRef, lookup).valid).to.equal(false);
+    const valid = { root: 'a', pointer: 'a', anchor: 'a', dynamic: 1 };
+    expect(validator.validate(valid).valid).to.equal(true);
+    for (const invalid of [
+      { root: 1 },
+      { pointer: 1 },
+      { anchor: 1 },
+      { dynamic: 'a' }
+    ]) {
+      expect(validator.validate(invalid).valid).to.equal(false);
+    }
   });
 
   it('keeps canonical IDs distinct from aliases when reusing a schema', () => {
     const schema = { $id: 'schema.json' };
-    const first = new URL('https://example.com/a/schema.json');
-    const second = new URL('https://example.com/b/schema.json');
-    dereference(schema, Object.create(null), first);
-    const lookup = dereference(schema, Object.create(null), second);
-    expect(() => dereference({ $id: second.href }, lookup)).to.throw(
-      `Duplicate schema URI "${second.href}".`
+    const a = 'https://example.com/a/schema.json';
+    const b = 'https://example.com/b/schema.json';
+    const first = new Validator(schema, { retrievalURI: a });
+    const second = new Validator(schema, { retrievalURI: b });
+    expect(first.resolve(a)).to.equal(schema);
+    expect(second.resolve(b)).to.equal(schema);
+    expect(() => second.addSchema({ $id: b })).to.throw(
+      `Duplicate schema URI "${b}".`
     );
   });
 
@@ -1239,7 +1250,7 @@ describe('Validator', () => {
   });
 
   it('lets a schema with a matching $id replace a retrieval URI alias regardless of load order', () => {
-    const makeV2 = (): Schema => ({
+    const v2 = {
       $id: 'https://example.com/v2.json',
       type: 'string',
       $defs: {
@@ -1247,78 +1258,45 @@ describe('Validator', () => {
         onlyV2: { type: 'boolean' },
         ok: true
       }
-    });
-    const makeLatest = (): Schema => ({
+    } as const;
+    const latest = {
       $id: 'https://example.com/latest.json',
       type: 'number',
-      $defs: {
-        item: { type: 'number' },
-        ok: false
+      $defs: { item: { type: 'number' }, ok: false }
+    } as const;
+
+    for (const aliasFirst of [true, false]) {
+      const validator = new Validator({
+        properties: {
+          root: { $ref: latest.$id },
+          item: { $ref: latest.$id + '#/$defs/item' },
+          ok: { $ref: latest.$id + '#/$defs/ok' },
+          old: { $ref: v2.$id + '#s' }
+        }
+      });
+      if (aliasFirst) validator.addSchema(v2, { retrievalURI: latest.$id });
+      validator.addSchema(latest);
+      if (!aliasFirst) validator.addSchema(v2, { retrievalURI: latest.$id });
+
+      expect(validator.validate({ root: 1, item: 1, old: 'a' }).valid).to.equal(
+        true
+      );
+      for (const invalid of [
+        { root: 'a' },
+        { item: 'a' },
+        { ok: 1 },
+        { old: 1 }
+      ]) {
+        expect(validator.validate(invalid).valid).to.equal(false);
       }
-    });
-
-    // Alias registered first, real $id second.
-    const aliasFirst = Object.create(null);
-    dereference(
-      makeV2(),
-      aliasFirst,
-      new URL('https://example.com/latest.json')
-    );
-    dereference(makeLatest(), aliasFirst);
-
-    // Real $id registered first, alias second.
-    const realFirst = Object.create(null);
-    dereference(makeLatest(), realFirst);
-    dereference(
-      makeV2(),
-      realFirst,
-      new URL('https://example.com/latest.json')
-    );
-
-    for (const lookup of [aliasFirst, realFirst]) {
-      const latestRoot = {
-        $id: 'https://example.com/check-latest-root.json',
-        $ref: 'https://example.com/latest.json'
-      };
-      dereference(latestRoot, lookup);
-      expect(validateIndexed(1, latestRoot, lookup).valid).to.equal(true);
-      expect(validateIndexed('a', latestRoot, lookup).valid).to.equal(false);
-
-      const latestItem = {
-        $id: 'https://example.com/check-latest-item.json',
-        $ref: 'https://example.com/latest.json#/$defs/item'
-      };
-      dereference(latestItem, lookup);
-      expect(validateIndexed(1, latestItem, lookup).valid).to.equal(true);
-      expect(validateIndexed('a', latestItem, lookup).valid).to.equal(false);
-
-      const latestOk = {
-        $id: 'https://example.com/check-latest-ok.json',
-        $ref: 'https://example.com/latest.json#/$defs/ok'
-      };
-      dereference(latestOk, lookup);
-      expect(validateIndexed(1, latestOk, lookup).valid).to.equal(false);
-
-      expect(lookup['https://example.com/latest.json#/$defs/onlyV2']).to.equal(
+      expect(validator.resolve(latest.$id + '#/$defs/onlyV2')).to.equal(
         undefined
       );
-      expect(lookup['https://example.com/latest.json#s']).to.equal(undefined);
-
-      const v2Item = {
-        $id: 'https://example.com/check-v2-item.json',
-        $ref: 'https://example.com/v2.json#s'
-      };
-      dereference(v2Item, lookup);
-      expect(validateIndexed('a', v2Item, lookup).valid).to.equal(true);
-      expect(validateIndexed(1, v2Item, lookup).valid).to.equal(false);
+      expect(validator.resolve(latest.$id + '#s')).to.equal(undefined);
+      expect(() => validator.addSchema({ ...latest })).to.throw(
+        `Duplicate schema URI "${latest.$id}".`
+      );
     }
-
-    // Two distinct real schemas with the same $id still throw.
-    const dupLookup = Object.create(null);
-    dereference(makeLatest(), dupLookup);
-    expect(() => dereference(makeLatest(), dupLookup)).to.throw(
-      'Duplicate schema URI "https://example.com/latest.json".'
-    );
   });
 
   describe('$recursiveRef', () => {

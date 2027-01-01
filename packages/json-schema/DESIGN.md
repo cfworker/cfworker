@@ -18,6 +18,8 @@ The [optional cross-draft cases](./test/unsupported.ts) check for rejection. If 
 
 People who write `format: 'email'` generally expect malformed addresses to fail. Keeping `formatAssertions: true` preserves that behavior across upgrades. This deliberately differs from the defaults in [2019-09](https://json-schema.org/draft/2019-09/json-schema-validation#section-7.2.2) and [2020-12](https://json-schema.org/draft/2020-12/json-schema-validation#section-7.2.1). Callers can disable optional checks. A required Format-Assertion vocabulary still applies.
 
+In 4.x, changing the shared `format` table could change the behavior of validators already in use by another library. Passing `formats` at construction lets applications share checks explicitly. Two validators can give the same format different meanings without saving and restoring global state.
+
 ## Registration belongs to the validator
 
 - A retrieval URI tells us where a document came from. Replacing its identifier [broke references to the original document](https://github.com/cfworker/cfworker/issues/404) and could redirect relative references. Use `id` only for draft 4 and `$id` for newer drafts. An unrelated `id` field in a modern schema should never change the base URI.
