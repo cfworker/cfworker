@@ -406,12 +406,13 @@ describe('Validator', () => {
         { $schema: legacy },
         { defaultDraft: '2020-12' }
       );
-      expect(() => validator.addSchema({ $id: id, $schema: modern })).to.throw(
-        'Mixed schema dialects. Expected draft 7 but found draft 2020-12.'
-      );
-      expect(validator.resolve(id)).to.equal(undefined);
       validator.addSchema({ $id: id, prefixItems: [false] });
       expect(validator.validateAt([1], id).valid).to.equal(true);
+      expect(() =>
+        validator.addSchema({ $id: id + '/other', $schema: modern })
+      ).to.throw(
+        'Mixed schema dialects. Expected draft 7 but found draft 2020-12.'
+      );
     });
 
     it('rejects a conflicting embedded declaration during construction', () => {

@@ -22,9 +22,7 @@ function retrievalBase(uri?: string): URL {
 }
 
 export class Validator {
-  private lookup: SchemaLookup = Object.create(null);
-  private readonly retrieval: URL;
-  private added?: [Schema, URL][];
+  private readonly lookup: SchemaLookup = Object.create(null);
   private readonly options: ResolvedOptions;
   private readonly base: URL;
 
@@ -41,14 +39,18 @@ export class Validator {
     if (options?.schemaKeywords) {
       this.lookup[customKeywords] = { ...options.schemaKeywords };
     }
-    this.retrieval = retrievalBase(options?.retrievalURI);
-    dereference(schema, this.lookup, this.retrieval, this.options.defaultDraft);
+    const retrieval = retrievalBase(options?.retrievalURI);
+    dereference(schema, this.lookup, retrieval, this.options.defaultDraft);
     this.base =
       typeof schema === 'object'
         ? this.lookup[metadata]!.get(schema)!.base
-        : this.retrieval;
+        : retrieval;
   }
 
+  /**
+   * Register an external schema. If this throws, discard the validator.
+   * Registration may have partially updated its reference lookup.
+   */
   public addSchema(schema: Schema, options: AddSchemaOptions = {}): void {
     if (
       !options ||
@@ -60,27 +62,7 @@ export class Validator {
         'Use addSchema(schema, { retrievalURI }) instead of a positional id.'
       );
     }
-    const uri = retrievalBase(options.retrievalURI);
-    try {
-      dereference(schema, this.lookup, uri);
-    } catch (error) {
-      // A nested conflict can occur after other IDs or aliases have changed.
-      // Rebuild only on failure, avoiding a registry copy on every addition.
-      const restored: SchemaLookup = Object.create(null);
-      restored[customKeywords] = this.lookup[customKeywords];
-      dereference(
-        this.schema,
-        restored,
-        this.retrieval,
-        this.options.defaultDraft
-      );
-      for (const [document, base] of this.added ?? []) {
-        dereference(document, restored, base);
-      }
-      this.lookup = restored;
-      throw error;
-    }
-    (this.added ??= []).push([schema, uri]);
+    dereference(schema, this.lookup, retrievalBase(options.retrievalURI));
   }
 
   /** Resolve a URI reference from the root or another indexed schema. */

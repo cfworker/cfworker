@@ -246,6 +246,8 @@ console.log(validator.validate({ ...user, recoveryEmail: 'lee' }).valid); // fal
 
 The validator resolves references locally. It never downloads a schema. Register each external schema with `addSchema` before validation.
 
+**If `addSchema()` throws, discard the validator.** Registration may have already changed some entries in the reference lookup. Fix the schema or registration options, then create a new validator and register all external schemas again.
+
 ```js
 import { Validator } from '@cfworker/json-schema';
 
