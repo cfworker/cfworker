@@ -1,5 +1,11 @@
 # @cfworker/json-schema
 
+## 4.6.1
+
+### Patch Changes
+
+- ba7ee8c: Accept `?` in the `json-pointer-uri-fragment` format. RFC 3986 section 3.5 allows it in a fragment.
+
 ## 4.6.0
 
 ### Minor Changes
