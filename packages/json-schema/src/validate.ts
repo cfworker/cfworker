@@ -74,6 +74,7 @@ export interface ResolvedOptions {
   defaultDraft: SchemaDraft;
   shortCircuit: boolean;
   formats: typeof format;
+  regExp: NonNullable<ValidationOptions['regExp']>;
   formatVocabulary: Vocabulary.Format | Vocabulary.FormatAssertion;
 }
 
@@ -94,7 +95,8 @@ export function resolveOptions(
     defaultDraft = '2020-12',
     shortCircuit = true,
     formatAssertions = true,
-    formats
+    formats,
+    regExp = pattern => new RegExp(pattern, 'u')
   } = options;
   if (
     typeof defaultDraft !== 'string' ||
@@ -106,6 +108,7 @@ export function resolveOptions(
     defaultDraft,
     shortCircuit,
     formats: formats ? { ...format, ...formats } : format,
+    regExp,
     formatVocabulary: formatAssertions
       ? Vocabulary.Format
       : Vocabulary.FormatAssertion
@@ -238,7 +241,7 @@ function evaluateSchema(
   const $const = draft === '4' ? undefined : validation?.const;
   const $enum = validation?.enum;
 
-  const { shortCircuit, formatVocabulary, formats } = options;
+  const { shortCircuit, formatVocabulary, formats, regExp } = options;
   const $format = active & formatVocabulary ? schema.format : undefined;
   if (
     $format !== undefined &&
@@ -940,7 +943,7 @@ function evaluateSchema(
     if (!stop && $patternProperties !== undefined) {
       const keywordLocation = `${schemaLocation}/patternProperties`;
       for (const [pattern, subSchema] of Object.entries($patternProperties)) {
-        const regex = new RegExp(pattern, 'u');
+        const regex = regExp(pattern);
         for (const key in instance) {
           if (!regex.test(key)) {
             continue;
@@ -1444,7 +1447,7 @@ function evaluateSchema(
         error: `String is too long (${length} > ${$maxLength}).`
       });
     }
-    if ($pattern !== undefined && !new RegExp($pattern, 'u').test(instance)) {
+    if ($pattern !== undefined && !regExp($pattern).test(instance)) {
       errors.push({
         instanceLocation,
         keyword: 'pattern',

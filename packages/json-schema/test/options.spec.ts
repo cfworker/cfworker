@@ -79,6 +79,73 @@ describe('Validation options', () => {
     expect(validate('local', schema).valid).to.equal(false);
   });
 
+  it('compiles pattern and patternProperties with the regExp option', () => {
+    const schema = {
+      properties: { code: { pattern: 'code' } },
+      patternProperties: { '^x-': { type: 'number' } }
+    } as const;
+    const tested: [string, string][] = [];
+    const regExp = (pattern: string) => ({
+      test(input: string): boolean {
+        tested.push([pattern, input]);
+        return input === 'allowed' || input === 'matched';
+      }
+    });
+    const validator = new Validator(schema, { regExp });
+    const calls = [
+      (value: unknown) => validator.validate(value),
+      (value: unknown) => validator.validateAt(value, '#'),
+      (value: unknown) => validate(value, schema, { regExp })
+    ];
+    for (const check of calls) {
+      tested.length = 0;
+      expect(check({ code: 'allowed', 'x-a': 'text' }).valid).to.equal(true);
+      expect(tested).to.deep.equal([
+        ['code', 'allowed'],
+        ['^x-', 'code'],
+        ['^x-', 'x-a']
+      ]);
+      expect(check({ code: 'code' }).errors.at(-1)?.keyword).to.equal(
+        'pattern'
+      );
+      expect(check({ matched: 'text' }).errors[0]?.keyword).to.equal(
+        'patternProperties'
+      );
+    }
+    expect(validate({ code: 'code' }, schema).valid).to.equal(true);
+  });
+
+  it('surfaces errors from the regExp option', () => {
+    const regExp = (): RegExp => {
+      throw new SyntaxError('Unsupported pattern.');
+    };
+    for (const schema of [
+      { pattern: 'a' },
+      { patternProperties: { a: false } }
+    ]) {
+      const validator = new Validator(schema, { regExp });
+      expect(() =>
+        validator.validate('pattern' in schema ? 'a' : { a: 1 })
+      ).to.throw(SyntaxError, 'Unsupported pattern.');
+    }
+    expect(validate('a', { format: 'regex' }, { regExp }).valid).to.equal(true);
+  });
+
+  it('keeps Unicode matching by default', () => {
+    for (const options of [undefined, {}]) {
+      const pattern = '^\\p{L}.$';
+      expect(validate('é😀', { pattern }, options).valid).to.equal(true);
+      const schema = {
+        patternProperties: { [pattern]: true },
+        additionalProperties: false
+      };
+      expect(validate({ 'é😀': 1 }, schema, options).valid).to.equal(true);
+      expect(() => validate('a', { pattern: '\\-' }, options)).to.throw(
+        SyntaxError
+      );
+    }
+  });
+
   it('isolates custom formats and subschema keywords between validators', () => {
     const schema = {
       'x-list': [{ $id: 'https://example.org/list', type: 'number' }],

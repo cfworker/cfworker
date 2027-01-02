@@ -14,6 +14,8 @@ export interface ValidationOptions extends AddSchemaOptions {
   formatAssertions?: boolean;
   /** Custom string formats local to this validator. */
   formats?: Readonly<Record<string, (value: string) => boolean>>;
+  /** Compile `pattern` and `patternProperties`. Defaults to `new RegExp(pattern, 'u')`. */
+  regExp?: (pattern: string) => { test(input: string): boolean };
   /** Tell the reference resolver where custom keywords contain subschemas. */
   schemaKeywords?: Readonly<Record<string, 'schema' | 'array' | 'map'>>;
 }

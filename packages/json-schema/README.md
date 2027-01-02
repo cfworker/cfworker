@@ -160,6 +160,7 @@ Pass any combination of these settings as the second argument to `new Validator(
 | `formatAssertions` | `true` | Check known formats. Set to `false` to skip optional checks. |
 | `retrievalURI` | Unset | Supply the initial base URI of this document. |
 | `formats` | Unset | Register custom string format checks on this validator. |
+| `regExp` | `new RegExp(pattern, 'u')` | Supply the regular expression engine for `pattern` and `patternProperties`. |
 | `schemaKeywords` | Unset | Identify custom keywords that contain schemas. |
 
 For a single check, import `validate` from `@cfworker/json-schema` and call `validate(value, schema)`. You can pass the same options as a third argument.
@@ -242,6 +243,29 @@ console.log(validate('JOIN-42', schema, { formats }).valid); // false
 ```
 
 If you registered checks globally in 4.x, export one `formats` map from your application and pass it wherever you construct validators or call `validate`. For different sets of checks, use separate validators. This also works when you cache validators.
+
+### Custom regular expressions
+
+By default, `pattern` and `patternProperties` run as JavaScript regular expressions with the `u` flag. Some patterns, such as `^(a+)+$`, can take exponential time on a short input. If you accept schemas from people you don't trust, pass a `regExp` function that compiles patterns with a linear-time engine.
+
+The function receives each pattern and returns an object with a `test(input)` method, such as a `RegExp`. Like JSON Schema patterns, `test` should match anywhere in the input unless the pattern is anchored. Patterns are written for Unicode mode, so your engine should match by code point and support classes such as `\p{L}`. The validator calls the function each time it evaluates a pattern, so cache the result if compiling is expensive. Limit the size of a cache that outlives one schema if the patterns come from untrusted schemas.
+
+```js
+import { Validator } from '@cfworker/json-schema';
+
+const cache = new Map();
+const regExp = pattern => {
+  let regex = cache.get(pattern);
+  if (!regex) cache.set(pattern, (regex = new RegExp(pattern, 'u')));
+  return regex;
+};
+const schema = { type: 'string', pattern: '^[A-Z]{4}$' };
+const validator = new Validator(schema, { regExp });
+console.log(validator.validate('JOIN').valid); // true
+console.log(validator.validate('join').valid); // false
+```
+
+This example caches the built-in engine. To limit matching time, return a matcher from a linear-time engine instead. If the function throws, for example on syntax it doesn't support, validation throws the same error. Built-in formats don't use this option.
 
 ### Custom schema keywords
 
