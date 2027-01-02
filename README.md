@@ -131,9 +131,12 @@ Pass its package directory to the same command.
 npm run bench --workspace=@cfworker/json-schema -- /path/to/main/packages/json-schema
 ```
 
-For PRs that affect the package, open **JSON Schema benchmarks** in GitHub
-Actions. The run summary compares the proposed merge with its base commit
-on the same runner. Both builds use [the PR's fixtures](./packages/json-schema/bench/).
+For PRs that affect the package, the **JSON Schema benchmarks** workflow
+compares the proposed merge with its base commit on the same runner.
+Both builds use [the PR's fixtures](./packages/json-schema/bench/).
+Results appear in the Actions summary and in one PR comment that updates
+after each successful run. Fork and Dependabot PRs get the summary only.
+
 The table shows median microseconds per operation after warmup. Positive
 percentages mean slower execution. Small changes can be noise, so timings
 are advisory. An unexpected validation result fails the job.
