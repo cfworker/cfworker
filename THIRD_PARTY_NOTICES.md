@@ -122,3 +122,38 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---
+
+## Bowtie benchmarks
+
+The [OpenAPI fixture](./packages/json-schema/bench/openapi.json) is an
+unmodified copy of [Bowtie's OpenAPI benchmark](https://github.com/bowtie-json-schema/bowtie/blob/546a81fecfedd572e71600ddc552de0612d6459b/bowtie/benchmarks/openapi_spec_schema.json).
+The [nested schemas and keyword examples](./packages/json-schema/bench/fixtures.json)
+adapt [Bowtie's benchmarks](https://github.com/bowtie-json-schema/bowtie/tree/546a81fecfedd572e71600ddc552de0612d6459b/bowtie/benchmarks)
+to use fixed inputs and smaller keyword examples.
+
+The fixture includes a version of the [OpenAPI 3.1 schema](https://spec.openapis.org/oas/3.1/schema/2022-10-07)
+from the OpenAPI Initiative under the [Apache License 2.0](./packages/json-schema/bench/OPENAPI-LICENSE.txt).
+
+[Bowtie MIT license](https://github.com/bowtie-json-schema/bowtie/blob/546a81fecfedd572e71600ddc552de0612d6459b/LICENSE)
+
+Copyright (c) 2022 Bowtie's Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
