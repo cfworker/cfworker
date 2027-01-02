@@ -38,6 +38,76 @@ describe('Validator', () => {
     expect(validator.validate('hello world').valid).to.equal(false);
   });
 
+  it('preserves schema $id when addSchema is given a retrieval id', () => {
+    const validator = new Validator({
+      $id: 'https://example.com/root.json',
+      $ref: 'https://example.com/alias.json'
+    });
+
+    const schema: Schema = {
+      $id: 'https://canonical.example/target.json',
+      type: 'object',
+      properties: {
+        value: { $ref: '#/$defs/item' }
+      },
+      $defs: {
+        item: { type: 'string' }
+      }
+    };
+
+    validator.addSchema(schema, 'https://example.com/alias.json');
+
+    expect(schema.$id).to.equal('https://canonical.example/target.json');
+    expect(validator.validate({ value: 'ok' }).valid).to.equal(true);
+    expect(validator.validate({ value: 42 }).valid).to.equal(false);
+
+    const byCanonical = new Validator({
+      $ref: 'https://canonical.example/target.json'
+    });
+    byCanonical.addSchema(schema, 'https://example.com/alias.json');
+    expect(byCanonical.validate({ value: 'ok' }).valid).to.equal(true);
+    expect(byCanonical.validate({ value: 42 }).valid).to.equal(false);
+  });
+
+  it('resolves relative retrieval id and preserves relative schema $id', () => {
+    const validator = new Validator({
+      $ref: '/schemas/alias.json'
+    });
+    const schema: Schema = {
+      $id: 'canonical.json',
+      type: 'number'
+    };
+
+    validator.addSchema(schema, '/schemas/alias.json');
+
+    expect(schema.$id).to.equal('canonical.json');
+    expect(validator.validate(7).valid).to.equal(true);
+    expect(validator.validate('nope').valid).to.equal(false);
+  });
+
+  it('preserves custom meta-schema $id when added with a retrieval id', () => {
+    const metaId = 'https://canonical.example/meta';
+    const retrievalId = 'https://example.com/meta-alias';
+    const validator = new Validator({
+      $schema: metaId,
+      type: 'string'
+    });
+
+    validator.addSchema(
+      {
+        $id: metaId,
+        $vocabulary: {
+          'https://json-schema.org/draft/2020-12/vocab/core': true,
+          'https://json-schema.org/draft/2020-12/vocab/validation': true
+        }
+      },
+      retrievalId
+    );
+
+    expect(validator.validate('ok').valid).to.equal(true);
+    expect(validator.validate(123).valid).to.equal(false);
+  });
+
   describe('format assertions', () => {
     it('keeps optional checks enabled by default and for positional calls', () => {
       const schema = { format: 'email' };

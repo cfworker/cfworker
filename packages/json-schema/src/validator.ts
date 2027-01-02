@@ -1,4 +1,4 @@
-import { dereference } from './dereference.js';
+import { dereference, initialBaseURI } from './dereference.js';
 import { hasDynamicRef, SchemaLookup } from './schema-lookup.js';
 import {
   Schema,
@@ -50,9 +50,10 @@ export class Validator {
   }
 
   public addSchema(schema: Schema, id?: string): void {
+    const baseURI = id ? new URL(id, initialBaseURI) : initialBaseURI;
     if (id) {
-      schema = { ...schema, $id: id };
+      baseURI.hash = '';
     }
-    dereference(schema, this.lookup);
+    dereference(schema, this.lookup, baseURI);
   }
 }
