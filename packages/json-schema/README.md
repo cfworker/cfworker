@@ -248,7 +248,11 @@ If you registered checks globally in 4.x, export one `formats` map from your app
 
 By default, `pattern` and `patternProperties` run as JavaScript regular expressions with the `u` flag. Some patterns, such as `^(a+)+$`, can take exponential time on a short input. If you accept schemas from people you don't trust, pass a `regExp` function that compiles patterns with a linear-time engine.
 
-The function receives each pattern and returns an object with a `test(input)` method, such as a `RegExp`. Like JSON Schema patterns, `test` should match anywhere in the input unless the pattern is anchored. Patterns are written for Unicode mode, so your engine should match by code point and support classes such as `\p{L}`. The validator calls the function each time it evaluates a pattern, so cache the result if compiling is expensive. Limit the size of a cache that outlives one schema if the patterns come from untrusted schemas.
+The function receives each pattern and returns an object with a `test(input)` method, such as a `RegExp`. Like JSON Schema patterns, `test` should match anywhere in the input unless the pattern is anchored. Patterns are written for Unicode mode, so your engine should match by code point and support classes such as `\p{L}`.
+
+Each `test()` call must be independent. Avoid the `g` (global) and `y` (sticky) flags on JavaScript regular expressions. With either flag, `test()` updates `lastIndex`, so a match on one property name can cause `patternProperties` to miss a match on the next.
+
+The validator calls the function each time it evaluates a pattern, so cache the result if compiling is expensive. Limit the size of a cache that outlives one schema if the patterns come from untrusted schemas.
 
 ```js
 import { Validator } from '@cfworker/json-schema';
