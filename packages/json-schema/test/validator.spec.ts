@@ -1263,6 +1263,42 @@ describe('Validator', () => {
     }
   });
 
+  it('rejects pathological url inputs without catastrophic backtracking', () => {
+    const validator = new Validator({ format: 'url' }, '2020-12');
+
+    for (const valid of [
+      'http://example.com',
+      'https://sub.acme-1.example:8080/path?q=1#frag',
+      'https://user:pass@example.com/a',
+      'https://user@example.com',
+      'ftp://files.example.org/pub',
+      'http://8.8.8.8/dns'
+    ]) {
+      expect(validator.validate(valid).valid, valid).to.equal(true);
+    }
+
+    for (const invalid of [
+      'http://example',
+      'http://-example.com',
+      'http://example-.com',
+      'http://ex--ample.com',
+      'http://127.0.0.1',
+      'http://example.com/a b',
+      `http://${'a'.repeat(250)}!`,
+      `http://${':'.repeat(20_000)}!`,
+      `http://${'u@a.aa/'.repeat(5_000)} `,
+      `http://${'u@a.aa/'.repeat(5_000)}\u3000`
+    ]) {
+      const start = performance.now();
+      expect(validator.validate(invalid).valid, invalid.slice(0, 40)).to.equal(
+        false
+      );
+      expect(performance.now() - start, invalid.slice(0, 40)).to.be.lessThan(
+        500
+      );
+    }
+  });
+
   describe('hostname', () => {
     const hostname = format['hostname']!;
 
