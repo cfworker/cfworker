@@ -1,5 +1,11 @@
 # @cfworker/json-schema
 
+## 5.1.0
+
+### Minor Changes
+
+- b6f3fb5: Add a `regExp` option that supplies the regular expression engine for `pattern` and `patternProperties`, such as a linear-time matcher for untrusted schemas. The default is still `new RegExp(pattern, 'u')`.
+
 ## 5.0.0
 
 ### Major Changes
