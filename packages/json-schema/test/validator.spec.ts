@@ -1460,6 +1460,24 @@ describe('Validator', () => {
     }
   });
 
+  it('allows an empty path after the scheme of a uri', () => {
+    const validator = new Validator({ format: 'uri' }, '2020-12');
+
+    for (const valid of [
+      'mailto:?to=a@example.com&subject=hi',
+      'about:',
+      'foo:?q',
+      'foo:#f',
+      'foo:?q#f'
+    ]) {
+      expect(validator.validate(valid).valid, valid).to.equal(true);
+    }
+
+    for (const invalid of ['', '?q', '#f', ':', ':?q', '1a:?q', 'foo:?q r']) {
+      expect(validator.validate(invalid).valid, invalid).to.equal(false);
+    }
+  });
+
   describe('iri and iri-reference', () => {
     const iri = new Validator({ format: 'iri' }, '2020-12');
     const reference = new Validator({ format: 'iri-reference' }, '2020-12');
