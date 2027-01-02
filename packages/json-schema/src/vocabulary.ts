@@ -1,6 +1,5 @@
-import { Dialect, dialects, SchemaLookup } from './schema-lookup.js';
-import { Schema, SchemaDraft } from './types.js';
-import type { ResolvedOptions } from './validate.js';
+import { Dialect, SchemaLookup } from './schema-lookup.js';
+import { SchemaDraft } from './types.js';
 
 const draft2019 = 'https://json-schema.org/draft/2019-09/vocab/';
 const draft2020 = 'https://json-schema.org/draft/2020-12/vocab/';
@@ -37,28 +36,19 @@ const supported: Record<string, number> = {
   [draft2020 + 'content']: 0
 };
 
-// Preserve the permissive keyword set when neither the schema nor the
-// caller selects a draft. Standard dialects still enforce known formats.
-const defaultVocabularies =
-  Vocabulary.Legacy |
-  Vocabulary.Applicator |
-  Vocabulary.Validation |
-  Vocabulary.Unevaluated |
-  Vocabulary.Format;
-
-const defaults: Dialect = { vocabularies: defaultVocabularies };
-const legacyVocabularies =
-  defaultVocabularies & ~(Vocabulary.Applicator2020 | Vocabulary.Unevaluated);
-const byDraft: Record<SchemaDraft, Dialect> = {
-  '4': { draft: '4', vocabularies: legacyVocabularies },
-  '7': { draft: '7', vocabularies: legacyVocabularies },
+// Known formats remain enabled by default in every built-in dialect.
+const common = Vocabulary.Validation | Vocabulary.Format | Vocabulary.Legacy;
+const legacy = common | Vocabulary.Applicator2019;
+export const byDraft: Record<SchemaDraft, Dialect> = {
+  '4': { draft: '4', vocabularies: legacy },
+  '7': { draft: '7', vocabularies: legacy },
   '2019-09': {
     draft: '2019-09',
-    vocabularies: defaultVocabularies & ~Vocabulary.Applicator2020
+    vocabularies: common | Vocabulary.Applicator2019 | Vocabulary.Unevaluated
   },
   '2020-12': {
     draft: '2020-12',
-    vocabularies: defaultVocabularies & ~Vocabulary.Applicator2019
+    vocabularies: common | Vocabulary.Applicator2020 | Vocabulary.Unevaluated
   }
 };
 export const standardDialects: ReadonlyMap<string, Dialect> = new Map([
@@ -72,21 +62,14 @@ export const standardDialects: ReadonlyMap<string, Dialect> = new Map([
 const cache = new WeakMap<Record<string, boolean>, Dialect>();
 
 export function resolveDialect(
-  schema: Schema,
-  draft: SchemaDraft | undefined,
-  lookup: SchemaLookup,
-  options: ResolvedOptions
+  dialect: Dialect | string,
+  lookup: SchemaLookup
 ): Dialect {
-  const dialect = lookup[dialects]?.get(schema);
-  if (typeof dialect === 'object') {
-    return dialect === options.rootDialect && options.draft !== undefined
-      ? byDraft[options.draft]
-      : dialect;
-  }
-  const fallback = draft === undefined ? defaults : byDraft[draft];
-  if (!dialect || draft === '4' || draft === '7') return fallback;
+  if (typeof dialect === 'object') return dialect;
   const meta = lookup[dialect];
-  if (typeof meta !== 'object' || !meta.$vocabulary) return fallback;
+  if (typeof meta !== 'object' || !meta.$vocabulary) {
+    throw new Error('Unresolved schema dialect "' + dialect + '".');
+  }
 
   const declaration = meta.$vocabulary;
   const cached = cache.get(declaration);

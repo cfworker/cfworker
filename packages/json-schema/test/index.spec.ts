@@ -1,27 +1,41 @@
 import { expect } from 'chai';
-import { dereference, Schema, validate } from '../src/index.js';
+import {
+  validate,
+  Validator,
+  type Schema,
+  type ValidationOptions
+} from '../src/index.js';
 import { appliesToDraft, drafts } from './drafts.js';
 import { suites } from './json-schema-test-suite.js';
 import { metaSchemas } from './meta-schema.js';
 import type { SchemaTest } from './types.js';
 import { unsupportedTests } from './unsupported.js';
 
-const metaLookup: Record<string, Schema | boolean> = Object.create(null);
-for (const schema of metaSchemas) {
-  dereference(schema, metaLookup);
-}
-Object.freeze(metaLookup);
+const metaSchemaURIs = {
+  '4': 'http://json-schema.org/draft-04/schema#',
+  '7': 'http://json-schema.org/draft-07/schema#',
+  '2019-09': 'https://json-schema.org/draft/2019-09/schema',
+  '2020-12': 'https://json-schema.org/draft/2020-12/schema'
+};
 
-function loadSchemas({
-  schema,
-  externalSchemas
-}: Pick<SchemaTest, 'schema' | 'externalSchemas'>) {
-  // Two cases can supply different schemas at the same retrieval URI.
-  const lookup = { ...metaLookup };
-  for (const [uri, external] of Object.entries(externalSchemas ?? {})) {
-    dereference(external, lookup, new URL(uri));
+function loadSchemas(
+  { schema, externalSchemas }: Pick<SchemaTest, 'schema' | 'externalSchemas'>,
+  options?: ValidationOptions
+) {
+  const validator = new Validator(schema, options);
+  // Custom meta-schemas are supplied by the test in externalSchemas.
+  const dialect =
+    (typeof schema === 'object' && schema.$schema) ||
+    metaSchemaURIs[options?.defaultDraft ?? '2020-12'];
+  for (const meta of metaSchemas) {
+    if (meta.$schema === dialect) validator.addSchema(meta);
   }
-  return dereference(schema, lookup);
+  for (const [retrievalURI, external] of Object.entries(
+    externalSchemas ?? {}
+  )) {
+    validator.addSchema(external, { retrievalURI });
+  }
+  return validator;
 }
 
 function testKey(...parts: string[]) {
@@ -52,8 +66,8 @@ describe('JSON Schema test runner', () => {
       schema,
       externalSchemas: { [uri]: { type: 'number' } }
     });
-    expect(validate(1, schema, '2020-12', first).valid).to.equal(false);
-    expect(validate(1, schema, '2020-12', second).valid).to.equal(true);
+    expect(first.validate(1).valid).to.equal(false);
+    expect(second.validate(1).valid).to.equal(true);
   });
 });
 
@@ -75,23 +89,26 @@ describe('json-schema', () => {
     describe(name, () => {
       for (const test of tests) {
         describe(test.description, () => {
+          const options = {
+            defaultDraft: draft,
+            formatAssertions: !test.tags?.includes('format-annotation')
+          };
           const unsupported = unsupportedTests[name]?.[test.description];
           if (typeof unsupported === 'string') {
             stale.delete(testKey(name, test.description));
-            it(`fails to load the schema (${test.tests.length} examples blocked)`, () => {
-              expect(() => loadSchemas(test))
-                .to.throw(Error)
-                .with.property('message', unsupported);
-            });
+            for (const { description } of test.tests) {
+              it(`${description} (schema rejected)`, () => {
+                expect(() => loadSchemas(test, options))
+                  .to.throw(Error)
+                  .with.property('message', unsupported);
+              });
+            }
             return;
           }
 
-          const options = test.tags?.includes('format-annotation')
-            ? { draft, formatAssertions: false }
-            : { draft };
-          let lookup: ReturnType<typeof dereference>;
+          let validator: Validator;
           before(() => {
-            lookup = loadSchemas(test);
+            validator = loadSchemas(test, options);
           });
           for (const { data, valid, description, debug } of test.tests) {
             const expected = unsupported?.[description];
@@ -102,8 +119,7 @@ describe('json-schema', () => {
               if (debug) {
                 debugger;
               }
-              const run = () =>
-                validate(data, test.schema, options, lookup).valid;
+              const run = () => validator.validate(data).valid;
               if (expected instanceof RegExp) {
                 expect(run).to.throw(Error, expected);
               } else if (expected === true) {

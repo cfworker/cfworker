@@ -1,8 +1,12 @@
-export * from './deep-compare-strict.js';
-export * from './dereference.js';
-export * from './format.js';
-export * from './pointer.js';
-export * from './types.js';
-export * from './ucs2-length.js';
-export { validate, type Evaluated } from './validate.js';
-export * from './validator.js';
+export { deepCompareStrict } from './deep-compare-strict.js';
+export type {
+  AddSchemaOptions,
+  InstanceType,
+  OutputUnit,
+  Schema,
+  SchemaDraft,
+  SchemaObject,
+  ValidationOptions,
+  ValidationResult
+} from './types.js';
+export { validate, Validator } from './validator.js';
