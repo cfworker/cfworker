@@ -1384,10 +1384,7 @@ describe('Validator', () => {
   });
 
   it('allows a question mark in a json-pointer-uri-fragment', () => {
-    const validator = new Validator(
-      { format: 'json-pointer-uri-fragment' },
-      '2020-12'
-    );
+    const validator = new Validator({ format: 'json-pointer-uri-fragment' });
 
     for (const valid of ['#', '#/a', '#/a?b', '#/?', '#/a~0b/c~1d', '#/%25']) {
       expect(validator.validate(valid).valid, valid).to.equal(true);
@@ -1407,7 +1404,7 @@ describe('Validator', () => {
   });
 
   it('rejects pathological url inputs without catastrophic backtracking', () => {
-    const validator = new Validator({ format: 'url' }, '2020-12');
+    const validator = new Validator({ format: 'url' });
 
     for (const valid of [
       'http://example.com',
@@ -1619,10 +1616,7 @@ describe('Validator', () => {
   });
 
   it('allows an index manipulation in a relative-json-pointer', () => {
-    const validator = new Validator(
-      { format: 'relative-json-pointer' },
-      '2020-12'
-    );
+    const validator = new Validator({ format: 'relative-json-pointer' });
 
     for (const valid of ['0-1', '0+1', '0-1#', '2+10/foo/0', '1-0/a~1b']) {
       expect(validator.validate(valid).valid, valid).to.equal(true);
@@ -1680,7 +1674,7 @@ describe('Validator', () => {
   });
 
   it('allows an empty path after the scheme of a uri', () => {
-    const validator = new Validator({ format: 'uri' }, '2020-12');
+    const validator = new Validator({ format: 'uri' });
 
     for (const valid of [
       'mailto:?to=a@example.com&subject=hi',
