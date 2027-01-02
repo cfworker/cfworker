@@ -1,5 +1,13 @@
 # @cfworker/json-schema
 
+## 4.6.2
+
+### Patch Changes
+
+- e489ac6: Accept index manipulation in the `relative-json-pointer` format, such as `0-1` or `0+1/name`.
+- 88f300b: Accept a `uri` with an empty path after the scheme, such as `mailto:?to=a@example.com`.
+- 71d9d84: Eliminate exponential and quadratic backtracking in the `url` format regular expression while keeping the matched language unchanged.
+
 ## 4.6.1
 
 ### Patch Changes
