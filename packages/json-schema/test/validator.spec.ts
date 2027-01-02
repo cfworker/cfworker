@@ -1463,6 +1463,31 @@ describe('Validator', () => {
     });
   });
 
+  it('allows an index manipulation in a relative-json-pointer', () => {
+    const validator = new Validator(
+      { format: 'relative-json-pointer' },
+      '2020-12'
+    );
+
+    for (const valid of ['0-1', '0+1', '0-1#', '2+10/foo/0', '1-0/a~1b']) {
+      expect(validator.validate(valid).valid, valid).to.equal(true);
+    }
+
+    for (const invalid of [
+      '-1',
+      '+1/foo',
+      '0+',
+      '0-/foo',
+      '0+01',
+      '0+-1',
+      '0+1-1',
+      '0-1foo',
+      '0-1#/foo'
+    ]) {
+      expect(validator.validate(invalid).valid, invalid).to.equal(false);
+    }
+  });
+
   it('rejects a colon in the first segment of a relative-path uri-reference', () => {
     const validator = new Validator({ format: 'uri-reference' }, '2020-12');
 

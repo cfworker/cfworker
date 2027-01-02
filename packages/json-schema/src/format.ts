@@ -21,8 +21,10 @@ const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const JSON_POINTER = /^(?:\/(?:[^~/]|~0|~1)*)*$/;
 const JSON_POINTER_URI_FRAGMENT =
   /^#(?:\/(?:[a-z0-9_\-.!$&'()*+,;:=@?]|%[0-9a-f]{2}|~0|~1)*)*$/i;
+// The prefix can be followed by an index manipulation, e.g. "0-1/name".
+// https://json-schema.org/draft/2020-12/relative-json-pointer
 const RELATIVE_JSON_POINTER =
-  /^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
+  /^(?:0|[1-9][0-9]*)(?:[+-](?:0|[1-9][0-9]*))?(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
 
 // RFC 6531 section 3.3 extends atext and qtextSMTP with non-ASCII Unicode
 // scalar values. A backslash in a quoted string still escapes only ASCII.
