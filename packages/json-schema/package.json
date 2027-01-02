@@ -45,6 +45,8 @@
   "scripts": {
     "prepare": "tshy",
     "build": "tshy",
+    "prebench": "npm run build",
+    "bench": "node bench/index.js",
     "pretypecheck": "node --experimental-import-meta-resolve suite-gen.mjs",
     "typecheck": "tsc --project tsconfig.json",
     "clean": "tsc --build tsconfig.build.json --clean",

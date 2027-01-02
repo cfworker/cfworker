@@ -115,3 +115,28 @@ npm run test --workspace=@cfworker/web
 
 Refer to each package's README for more specific instructions and examples.
 Some packages require a .env file (gitignored) containing cloudflare or cosmos db keys for integration testing.
+
+### JSON Schema benchmarks
+
+Build and benchmark `@cfworker/json-schema` locally with Node.js 26.
+
+```sh
+npm run bench --workspace=@cfworker/json-schema
+```
+
+To compare with a second checkout of `main`, build the package there first.
+Pass its package directory to the same command.
+
+```sh
+npm run bench --workspace=@cfworker/json-schema -- /path/to/main/packages/json-schema
+```
+
+For PRs that affect the package, the **JSON Schema benchmarks** workflow
+compares the proposed merge with its base commit on the same runner.
+Both builds use [the PR's fixtures](./packages/json-schema/bench/).
+Results appear in the Actions summary and in one PR comment that updates
+after each successful run. Fork and Dependabot PRs get the summary only.
+
+The table shows median microseconds per operation after warmup. Positive
+percentages mean slower execution. Small changes can be noise, so timings
+are advisory. An unexpected validation result fails the job.

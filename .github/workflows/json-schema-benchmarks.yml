@@ -1,0 +1,109 @@
+name: JSON Schema benchmarks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/json-schema-benchmarks.yml'
+      - '.npmrc'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'packages/json-schema/package.json'
+      - 'packages/json-schema/tsconfig*.json'
+      - 'packages/json-schema/src/**'
+      - 'packages/json-schema/bench/**'
+      - 'packages/json-schema/test/meta-schemas/**'
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      report: ${{ steps.compare.outputs.report }}
+    steps:
+      - name: Check out the proposed merge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pr
+      - name: Check out the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: main
+      - name: Use Node.js 26.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.x
+          cache: npm
+          cache-dependency-path: |
+            main/package-lock.json
+            pr/package-lock.json
+      - name: Build both versions
+        run: |
+          for revision in main pr; do
+            (
+              cd "$revision"
+              npm ci --workspace=@cfworker/json-schema --ignore-scripts --no-audit --no-fund
+              npm run build --workspace=@cfworker/json-schema
+            )
+          done
+      - name: Compare with main
+        id: compare
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          {
+            echo "## JSON Schema benchmarks"
+            echo
+            echo "PR ${HEAD_SHA:0:7} · main ${BASE_SHA:0:7} · proposed merge ${GITHUB_SHA:0:7} · [Workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo
+            echo "Median time per operation for the proposed merge compared with main. Positive changes mean slower execution."
+            echo
+            node pr/packages/json-schema/bench/index.js main/packages/json-schema
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo 'report<<EOF'
+            cat "$GITHUB_STEP_SUMMARY"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+  comment:
+    needs: benchmark
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    concurrency: json-schema-benchmark-comment-${{ github.event.pull_request.number }}
+    steps:
+      - name: Update the benchmark comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPORT: ${{ needs.benchmark.outputs.report }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          current=$(gh api "$repo/pulls/$PR" --jq .head.sha)
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo "Skipping results for an older commit."
+            exit 0
+          fi
+
+          marker='<!-- cfworker-json-schema-benchmarks -->'
+          comments="$repo/issues/$PR/comments"
+          id=$(gh api --paginate "$comments?per_page=100" | jq -rs --arg marker "$marker" '
+            first(.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith($marker))) | .id) // empty
+          ')
+          printf -v body '%s\n%s' "$marker" "$REPORT"
+          if [[ -n "$id" ]]; then
+            gh api --method PATCH "$repo/issues/comments/$id" -f body="$body" --jq .html_url
+          else
+            gh api --method POST "$comments" -f body="$body" --jq .html_url
+          fi
